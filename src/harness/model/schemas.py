@@ -81,6 +81,7 @@ class AssistantResponse(BaseModel):
 
     content: list[ContentBlock]
     usage: TokenUsage = Field(default_factory=TokenUsage)
+    thinking: str = Field(default_factory=str)
 
     @property
     def has_tool_calls(self) -> bool:

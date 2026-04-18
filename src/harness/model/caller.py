@@ -91,6 +91,13 @@ def _parse_response(data: dict) -> AssistantResponse:
         if text:
             content.append(TextBlock(type="text", text=text))
 
+        # Thinking / reasoning content
+        reasoning = message.get("reasoning_content", "")
+        if reasoning:
+            thinking_text = reasoning
+        else:
+            thinking_text = ""
+
         # Tool calls
         tool_calls = message.get("tool_calls", [])
         for tc in tool_calls:
@@ -105,7 +112,7 @@ def _parse_response(data: dict) -> AssistantResponse:
                 )
             )
 
-    return AssistantResponse(content=content, usage=usage)
+    return AssistantResponse(content=content, usage=usage, thinking=thinking_text)
 
 
 class ModelCaller:
@@ -149,6 +156,7 @@ class ModelCaller:
             "model": self._settings.agent.model_name,
             "messages": api_messages,
             "stream": False,
+            "thinking": {"type": "enabled"},
         }
         if tools:
             payload["tools"] = tools
@@ -179,6 +187,7 @@ class ModelCaller:
             "model": self._settings.agent.model_name,
             "messages": api_messages,
             "stream": True,
+            "thinking": {"type": "enabled"},
         }
         if tools:
             payload["tools"] = tools
@@ -187,6 +196,7 @@ class ModelCaller:
             resp.raise_for_status()
             collected_text = ""
             collected_tool_calls: dict[int, dict] = {}
+            collected_reasoning = ""
             usage = TokenUsage()
 
             async for line in resp.aiter_lines():
@@ -215,11 +225,17 @@ class ModelCaller:
                     continue
                 delta = choices[0].get("delta", {})
 
+                # Reasoning delta (thinking)
+                reasoning = delta.get("reasoning_content", "")
+                if reasoning:
+                    collected_reasoning += reasoning
+                    yield ("thinking", reasoning)
+
                 # Text delta
                 text = delta.get("content", "")
                 if text:
                     collected_text += text
-                    yield text
+                    yield ("text", text)
 
                 # Tool call deltas
                 tc_deltas = delta.get("tool_calls", [])
@@ -256,7 +272,7 @@ class ModelCaller:
                     )
                 )
 
-            yield AssistantResponse(content=content, usage=usage)
+            yield AssistantResponse(content=content, usage=usage, thinking=collected_reasoning)
 
     async def close(self) -> None:
         """Close the underlying HTTP client."""

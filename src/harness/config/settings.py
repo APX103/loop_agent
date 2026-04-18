@@ -6,7 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from harness.config.defaults import DEFAULTS, EVOLUTION_DEFAULTS, MEMORY_DEFAULTS
+from harness.config.defaults import (
+    DEFAULTS,
+    EVOLUTION_DEFAULTS,
+    MEMORY_DEFAULTS,
+    McpServerConfig,
+)
 
 try:
     import tomllib  # Python 3.11+
@@ -56,6 +61,13 @@ class EvolutionConfig:
     archive_days: int = EVOLUTION_DEFAULTS.archive_days
 
 
+@dataclass
+class McpConfig:
+    """Mutable MCP server configuration."""
+
+    servers: dict[str, McpServerConfig] = field(default_factory=dict)
+
+
 # --- Composite Settings ---
 
 
@@ -66,6 +78,7 @@ class Settings:
     agent: AgentConfig = field(default_factory=AgentConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
     evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
+    mcp: McpConfig = field(default_factory=McpConfig)
 
 
 # --- Allowed field names per section (used to reject unknown keys) ---
@@ -73,6 +86,7 @@ class Settings:
 _AGENT_FIELDS = set(AgentConfig.__dataclass_fields__.keys())
 _MEMORY_FIELDS = set(MemoryConfig.__dataclass_fields__.keys())
 _EVOLUTION_FIELDS = set(EvolutionConfig.__dataclass_fields__.keys())
+_MCP_SERVER_FIELDS = set(McpServerConfig.__dataclass_fields__.keys())
 
 
 # --- TOML loader ---
@@ -106,4 +120,17 @@ def load_settings(path: Path | None = None) -> Settings:
     evolution_kwargs = {k: v for k, v in evolution_data.items() if k in _EVOLUTION_FIELDS}
     evolution = EvolutionConfig(**evolution_kwargs)
 
-    return Settings(agent=agent, memory=memory, evolution=evolution)
+    # Build McpConfig from [mcp.servers.<name>] sections
+    mcp_servers: dict[str, McpServerConfig] = {}
+    mcp_data = data.get("mcp", {})
+    servers_data = mcp_data.get("servers", {})
+    if isinstance(servers_data, dict):
+        for server_name, server_data in servers_data.items():
+            if isinstance(server_data, dict):
+                server_kwargs = {
+                    k: v for k, v in server_data.items() if k in _MCP_SERVER_FIELDS
+                }
+                mcp_servers[server_name] = McpServerConfig(**server_kwargs)
+    mcp = McpConfig(servers=mcp_servers)
+
+    return Settings(agent=agent, memory=memory, evolution=evolution, mcp=mcp)

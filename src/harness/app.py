@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+import logging
 from pathlib import Path
 
 from harness.agent.loop import QueryLoop
@@ -10,9 +10,13 @@ from harness.config.settings import Settings
 from harness.memory.loader import MemoryLoader
 from harness.model.caller import ModelCaller
 from harness.tools.files import ReadFileTool, WriteFileTool, EditFileTool
+from harness.tools.mcp.adapter import MCPToolAdapter
+from harness.tools.mcp.client import MCPClient
 from harness.tools.shell import BashTool, GlobTool, GrepTool
-from harness.tools.web import WebFetchTool, WebSearchTool
+from harness.tools.web import WebFetchTool
 from harness.tools.registry import ToolRegistry
+
+logger = logging.getLogger(__name__)
 
 
 class HarnessApp:
@@ -47,6 +51,7 @@ class HarnessApp:
 
         # Build components
         self._registry = ToolRegistry()
+        self._mcp_clients: list[MCPClient] = []
         self._register_builtin_tools()
         self._caller = ModelCaller(
             settings=self._settings,
@@ -84,7 +89,7 @@ class HarnessApp:
     # ------------------------------------------------------------------
 
     def _register_builtin_tools(self) -> None:
-        """Register all 8 built-in tools."""
+        """Register all built-in tools (excluding web_search, provided via MCP)."""
         self._registry.register(ReadFileTool())
         self._registry.register(WriteFileTool())
         self._registry.register(EditFileTool())
@@ -92,11 +97,49 @@ class HarnessApp:
         self._registry.register(GlobTool())
         self._registry.register(GrepTool())
         self._registry.register(WebFetchTool())
-        self._registry.register(WebSearchTool())
 
     # ------------------------------------------------------------------
     # Query loop creation
     # ------------------------------------------------------------------
+
+    async def initialize(self) -> None:
+        """Async initialization: connect to MCP servers and register their tools."""
+        await self._register_mcp_tools()
+
+    async def _register_mcp_tools(self) -> None:
+        """Connect to configured MCP servers and register discovered tools."""
+        if not self._settings.mcp.servers:
+            logger.debug("No MCP servers configured, skipping MCP tool registration")
+            return
+
+        for server_name, server_config in self._settings.mcp.servers.items():
+            if not server_config.url:
+                logger.warning(
+                    "MCP server '%s' has no URL configured, skipping", server_name
+                )
+                continue
+
+            client = MCPClient(
+                url=server_config.url,
+                headers=dict(server_config.headers) if server_config.headers else {},
+            )
+            try:
+                tools = await client.connect()
+                for tool_info in tools:
+                    adapter = MCPToolAdapter(client, tool_info)
+                    self._registry.register(adapter)
+                self._mcp_clients.append(client)
+                logger.info(
+                    "Registered %d MCP tools from server '%s'",
+                    len(tools),
+                    server_name,
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to connect to MCP server '%s' at %s",
+                    server_name,
+                    server_config.url,
+                )
 
     async def create_query_loop(self) -> QueryLoop:
         """Create a fully-wired ``QueryLoop`` instance.
@@ -122,5 +165,11 @@ class HarnessApp:
 
     async def close(self) -> None:
         """Clean up resources."""
+        for client in self._mcp_clients:
+            try:
+                await client.close()
+            except Exception:
+                pass
+        self._mcp_clients.clear()
         self._memory_loader.close()
         await self._caller.close()

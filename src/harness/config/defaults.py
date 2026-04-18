@@ -1,6 +1,6 @@
 """Frozen default configuration dataclasses for the Harness Agent."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -46,3 +46,11 @@ class EvolutionDefaults:
 DEFAULTS = AgentDefaults()
 MEMORY_DEFAULTS = MemoryDefaults()
 EVOLUTION_DEFAULTS = EvolutionDefaults()
+
+
+@dataclass(frozen=True)
+class McpServerConfig:
+    """Configuration for a single MCP server."""
+
+    url: str = ""
+    headers: dict = field(default_factory=dict)

@@ -53,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="Path to the episodic memory database (default: ~/.harness/episodic.db)",
     )
+    parser.add_argument(
+        "--mcp-api-key",
+        default=os.environ.get("MCP_API_KEY", ""),
+        help="API key for MCP web search server (default: $MCP_API_KEY)",
+    )
     return parser
 
 
@@ -77,6 +82,24 @@ async def _async_main() -> None:
         api_key=api_key,
         base_url=base_url,
     )
+
+    # Auto-configure GLM web search MCP if API key available
+    mcp_key = args.mcp_api_key or os.environ.get("MCP_API_KEY", "")
+    if mcp_key and not app.settings.mcp.servers:
+        from harness.config.defaults import McpServerConfig
+        from harness.config.settings import McpConfig
+
+        app.settings.mcp = McpConfig(
+            servers={
+                "web-search-prime": McpServerConfig(
+                    url="https://open.bigmodel.cn/api/mcp/web_search_prime/mcp",
+                    headers={"Authorization": f"Bearer {mcp_key}"},
+                ),
+            }
+        )
+
+    # Async initialization (MCP connections, etc.)
+    await app.initialize()
 
     # Create the REPL with a factory that produces a QueryLoop
     async def query_loop_factory():

@@ -3,10 +3,16 @@
 import textwrap
 from pathlib import Path
 
-from harness.config.defaults import DEFAULTS, EVOLUTION_DEFAULTS, MEMORY_DEFAULTS
+from harness.config.defaults import (
+    DEFAULTS,
+    EVOLUTION_DEFAULTS,
+    MEMORY_DEFAULTS,
+    McpServerConfig,
+)
 from harness.config.settings import (
     AgentConfig,
     EvolutionConfig,
+    McpConfig,
     MemoryConfig,
     Settings,
     load_settings,
@@ -51,7 +57,9 @@ class TestSettingsDefaults:
         assert isinstance(s.agent, AgentConfig)
         assert isinstance(s.memory, MemoryConfig)
         assert isinstance(s.evolution, EvolutionConfig)
+        assert isinstance(s.mcp, McpConfig)
         assert s.agent.model_name == "glm-4-plus"
+        assert s.mcp.servers == {}
 
 
 class TestLoadSettings:
@@ -125,3 +133,54 @@ class TestLoadSettings:
         assert settings.agent.model_name == "deepseek-chat"
         assert settings.agent.fallback_model == ""
         assert settings.agent.context_window == 128000
+
+
+class TestMcpConfig:
+    def test_mcp_server_config_defaults(self):
+        cfg = McpServerConfig()
+        assert cfg.url == ""
+        assert cfg.headers == {}
+
+    def test_mcp_server_config_custom(self):
+        cfg = McpServerConfig(
+            url="https://example.com/mcp",
+            headers={"Authorization": "Bearer xxx"},
+        )
+        assert cfg.url == "https://example.com/mcp"
+        assert cfg.headers == {"Authorization": "Bearer xxx"}
+
+    def test_load_mcp_servers_from_toml(self, tmp_path: Path):
+        config_file = tmp_path / "config.toml"
+        config_file.write_text(
+            textwrap.dedent("""\
+                [mcp.servers.web-search]
+                url = "https://example.com/mcp"
+                headers = { Authorization = "Bearer xxx" }
+
+                [mcp.servers.other]
+                url = "https://other.example.com/mcp"
+            """)
+        )
+
+        settings = load_settings(config_file)
+        assert len(settings.mcp.servers) == 2
+        assert settings.mcp.servers["web-search"].url == "https://example.com/mcp"
+        assert settings.mcp.servers["web-search"].headers == {"Authorization": "Bearer xxx"}
+        assert settings.mcp.servers["other"].url == "https://other.example.com/mcp"
+
+    def test_mcp_defaults_when_no_config(self):
+        settings = load_settings(None)
+        assert settings.mcp.servers == {}
+
+    def test_mcp_unknown_server_fields_ignored(self, tmp_path: Path):
+        config_file = tmp_path / "config.toml"
+        config_file.write_text(
+            textwrap.dedent("""\
+                [mcp.servers.test]
+                url = "https://example.com/mcp"
+                unknown_field = "ignored"
+            """)
+        )
+
+        settings = load_settings(config_file)
+        assert settings.mcp.servers["test"].url == "https://example.com/mcp"

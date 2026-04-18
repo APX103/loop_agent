@@ -111,7 +111,7 @@ class TestE2EToolCallLoop:
 
 class TestE2EFullAppTools:
     def test_e2e_full_app_tools(self, tmp_path) -> None:
-        """HarnessApp should register exactly all 8 built-in tools by name."""
+        """HarnessApp should register exactly all 7 built-in tools by name."""
         app = HarnessApp(
             working_dir=str(tmp_path),
             memory_dir=str(tmp_path / "memory"),
@@ -130,6 +130,5 @@ class TestE2EFullAppTools:
             "glob",
             "grep",
             "web_fetch",
-            "web_search",
         }
         assert tool_names == expected

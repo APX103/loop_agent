@@ -15,6 +15,14 @@ def render_response(text: str) -> None:
     console.print()
 
 
+def render_thinking(text: str) -> None:
+    """Render model thinking/reasoning in a dim, collapsible style."""
+    console.print()
+    console.rule("[dim]thinking[/dim]", style="dim")
+    console.print(Markdown(text), style="dim")
+    console.print()
+
+
 def render_error(text: str) -> None:
     """Render an error message in red."""
     console.print(f"[bold red]Error:[/bold red] {text}")

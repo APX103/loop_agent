@@ -6,18 +6,19 @@ import logging
 from collections.abc import Callable, Awaitable
 from typing import AsyncGenerator
 
+import prompt_toolkit
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import InMemoryHistory
 
 from harness.agent.loop import QueryLoop
 from harness.cli.commands import handle_slash_command
-from harness.cli.renderer import render_response, render_error, render_info
+from harness.cli.renderer import render_response, render_error, render_info, render_thinking
 from harness.model.schemas import AssistantResponse, TokenUsage
 
 logger = logging.getLogger(__name__)
 
 WELCOME_TEXT = """\
-[bold cyan]Harness Agent[/bold cyan] v0.1.0
+Harness Agent v0.1.0
 Type /help for available commands, or enter your query to begin.
 """
 
@@ -53,7 +54,10 @@ class REPL:
         while True:
             try:
                 user_input = await self._session.prompt_async(
-                    "[bold green]> [/bold green]",
+                    [("class:prompt", "> ")],
+                    style=prompt_toolkit.styles.Style.from_dict({
+                        "prompt": "bold green",
+                    }),
                 )
             except (EOFError, KeyboardInterrupt):
                 # Graceful exit on Ctrl-D or Ctrl-C
@@ -106,6 +110,10 @@ class REPL:
                 self._total_usage.input_tokens += response.usage.input_tokens
                 self._total_usage.output_tokens += response.usage.output_tokens
 
+                # Render thinking content (before response)
+                if response.thinking:
+                    render_thinking(response.thinking)
+
                 # Render text content
                 if response.text:
                     render_response(response.text)
@@ -121,4 +129,4 @@ class REPL:
         inp = self._total_usage.input_tokens
         out = self._total_usage.output_tokens
         total = self._total_usage.total
-        render_info(f"[dim]tokens: {total:,} ({inp:,} in / {out:,} out)[/dim]")
+        render_info(f"tokens: {total:,} ({inp:,} in / {out:,} out)")
