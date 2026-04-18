@@ -117,6 +117,7 @@ class SkillMemory:
 
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         meta["status"] = status.value
+        meta["last_used_at"] = datetime.now(timezone.utc).isoformat()
         meta["updated_at"] = datetime.now(timezone.utc).isoformat()
         meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
