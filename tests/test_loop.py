@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -20,6 +21,21 @@ from harness.model.schemas import (
 )
 from harness.tools.base import ToolContext, ToolResult
 from harness.tools.registry import ToolRegistry
+
+
+async def _mock_stream(response: AssistantResponse) -> AsyncGenerator:
+    """Create a mock streaming generator that yields a final AssistantResponse."""
+    yield response
+
+
+async def _mock_stream_with_text(
+    response: AssistantResponse, text_chunks: list[str] | None = None,
+) -> AsyncGenerator:
+    """Create a mock streaming generator that yields text chunks + final response."""
+    if text_chunks:
+        for chunk in text_chunks:
+            yield ("text", chunk)
+    yield response
 
 
 # ---------------------------------------------------------------------------
@@ -106,12 +122,12 @@ class TestQueryLoopSingleTurn:
     async def test_query_loop_single_turn(self) -> None:
         """Model returns text only; loop should complete in 1 call."""
         settings = Settings()
-        caller = MagicMock(spec=AsyncMock)  # type: ignore[arg-type]
+        caller = MagicMock()
         response = AssistantResponse(
             content=[TextBlock(text="Hello!")],
             usage=TokenUsage(input_tokens=10, output_tokens=5),
         )
-        caller.call = AsyncMock(return_value=response)
+        caller.stream = MagicMock(return_value=_mock_stream(response))
         registry = ToolRegistry()
 
         loop = QueryLoop(
@@ -121,10 +137,40 @@ class TestQueryLoopSingleTurn:
             working_dir="/tmp",
         )
 
-        results = [r async for r in loop.run("hi")]
-        assert len(results) == 1
-        assert results[0].text == "Hello!"
-        assert caller.call.call_count == 1
+        events = [e async for e in loop.run("hi")]
+        final = [e for e in events if isinstance(e, AssistantResponse)]
+        assert len(final) == 1
+        assert final[0].text == "Hello!"
+        assert caller.stream.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_query_loop_streaming_events(self) -> None:
+        """Loop should yield streaming text chunks before final response."""
+        settings = Settings()
+        caller = MagicMock(spec=AsyncMock)  # type: ignore[arg-type]
+        response = AssistantResponse(
+            content=[TextBlock(text="Hello!")],
+            usage=TokenUsage(input_tokens=10, output_tokens=5),
+        )
+        caller.stream = lambda *a, **kw: _mock_stream_with_text(
+            response, ["Hel", "lo!"]
+        )
+        registry = ToolRegistry()
+
+        loop = QueryLoop(
+            settings=settings,
+            caller=caller,
+            registry=registry,
+            working_dir="/tmp",
+        )
+
+        events = [e async for e in loop.run("hi")]
+        # Should have 2 streaming events + 1 final response
+        assert len(events) == 3
+        assert events[0] == ("text", "Hel")
+        assert events[1] == ("text", "lo!")
+        assert isinstance(events[2], AssistantResponse)
+        assert events[2].text == "Hello!"
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +186,6 @@ class TestQueryLoopToolCall:
         caller = MagicMock(spec=AsyncMock)  # type: ignore[arg-type]
         registry = ToolRegistry()
 
-        # Register a mock tool
         mock_tool = MagicMock()
         mock_tool.name = "echo"
         mock_tool.description = "echo tool"
@@ -162,7 +207,10 @@ class TestQueryLoopToolCall:
             usage=TokenUsage(input_tokens=30, output_tokens=5),
         )
 
-        caller.call = AsyncMock(side_effect=[tool_response, final_response])
+        caller.stream = MagicMock(side_effect=[
+            _mock_stream(tool_response),
+            _mock_stream(final_response),
+        ])
 
         loop = QueryLoop(
             settings=settings,
@@ -171,10 +219,18 @@ class TestQueryLoopToolCall:
             working_dir="/tmp",
         )
 
-        results = [r async for r in loop.run("use echo")]
-        assert len(results) == 1
-        assert results[0].text == "Done."
-        assert caller.call.call_count == 2
+        events = [e async for e in loop.run("use echo")]
+        # Should have tool_start, tool_end, and final response
+        final = [e for e in events if isinstance(e, AssistantResponse)]
+        tool_starts = [e for e in events if isinstance(e, tuple) and e[0] == "tool_start"]
+        tool_ends = [e for e in events if isinstance(e, tuple) and e[0] == "tool_end"]
+        assert len(final) == 1
+        assert final[0].text == "Done."
+        assert len(tool_starts) == 1
+        assert tool_starts[0] == ("tool_start", "echo")
+        assert len(tool_ends) == 1
+        assert tool_ends[0] == ("tool_end", "echo")
+        assert caller.stream.call_count == 2
         mock_tool.execute.assert_called_once()
 
 
@@ -186,10 +242,15 @@ class TestQueryLoopToolCall:
 class TestQueryLoopErrorHandling:
     @pytest.mark.asyncio
     async def test_query_loop_error_handling(self) -> None:
-        """caller.call raises an exception; loop should yield and not crash."""
+        """caller.stream raises an exception; loop should yield and not crash."""
         settings = Settings()
         caller = MagicMock(spec=AsyncMock)  # type: ignore[arg-type]
-        caller.call = AsyncMock(side_effect=RuntimeError("API down"))
+
+        async def _raise_stream(*a, **kw):
+            raise RuntimeError("API down")
+            yield  # noqa: unreachable — makes this an async generator
+
+        caller.stream = _raise_stream
         registry = ToolRegistry()
 
         loop = QueryLoop(
@@ -199,7 +260,8 @@ class TestQueryLoopErrorHandling:
             working_dir="/tmp",
         )
 
-        results = [r async for r in loop.run("hi")]
-        assert len(results) == 1
-        assert "Error" in results[0].text
-        assert "API down" in results[0].text
+        results = [e async for e in loop.run("hi")]
+        final = [e for e in results if isinstance(e, AssistantResponse)]
+        assert len(final) == 1
+        assert "Error" in final[0].text
+        assert "API down" in final[0].text

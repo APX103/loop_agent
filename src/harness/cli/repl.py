@@ -12,7 +12,17 @@ from prompt_toolkit.history import InMemoryHistory
 
 from harness.agent.loop import QueryLoop
 from harness.cli.commands import handle_slash_command
-from harness.cli.renderer import render_response, render_error, render_info, render_thinking
+from harness.cli.renderer import (
+    render_error,
+    render_info,
+    render_response,
+    render_streaming_text,
+    render_streaming_thinking,
+    render_streaming_thinking_start,
+    render_streaming_thinking_end,
+    render_tool_start,
+    render_tool_end,
+)
 from harness.model.schemas import AssistantResponse, Message, TokenUsage
 from harness.agent.state import TurnTracker
 
@@ -96,7 +106,7 @@ class REPL:
     # ------------------------------------------------------------------
 
     async def _run_agent(self, user_input: str) -> None:
-        """Run the agent loop for a single user input and render results."""
+        """Run the agent loop for a single user input and render streaming results."""
         if self._query_loop_factory is None:
             render_error("No agent factory configured; cannot process queries.")
             return
@@ -109,27 +119,39 @@ class REPL:
             return
 
         try:
-            response: AssistantResponse
-            async for response in loop.run(
+            thinking_started = False
+            async for event in loop.run(
                 user_input,
                 existing_messages=self._messages,
                 existing_tracker=self._tracker,
                 existing_usage=self._total_usage,
             ):
-                # Track usage
-                self._total_usage.input_tokens += response.usage.input_tokens
-                self._total_usage.output_tokens += response.usage.output_tokens
+                if isinstance(event, tuple):
+                    event_type, data = event
+                    if event_type == "thinking":
+                        if not thinking_started:
+                            render_streaming_thinking_start()
+                            thinking_started = True
+                        render_streaming_thinking(data)
+                    elif event_type == "text":
+                        if thinking_started:
+                            render_streaming_thinking_end()
+                            thinking_started = False
+                        render_streaming_text(data)
+                    elif event_type == "tool_start":
+                        render_tool_start(data)
+                    elif event_type == "tool_end":
+                        render_tool_end(data)
+                elif isinstance(event, AssistantResponse):
+                    self._total_usage.input_tokens += event.usage.input_tokens
+                    self._total_usage.output_tokens += event.usage.output_tokens
 
-                # Render thinking content (before response)
-                if response.thinking:
-                    render_thinking(response.thinking)
+            if thinking_started:
+                render_streaming_thinking_end()
 
-                # Render text content
-                if response.text:
-                    render_response(response.text)
-
-            # Show token usage after the full loop completes
             self._render_usage()
+        except KeyboardInterrupt:
+            print("\n[interrupted]")
         except Exception as exc:
             logger.exception("Agent loop failed")
             render_error(str(exc))

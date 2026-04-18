@@ -38,6 +38,40 @@ def render_tool_call(name: str, input_summary: str) -> None:
     console.print(f"[dim]  tool: {name}({input_summary})[/dim]")
 
 
-def render_streaming_chunk(chunk: str) -> None:
-    """Render a streaming text chunk (printed inline without newline)."""
-    console.print(chunk, end="")
+def render_streaming_thinking_start() -> None:
+    """Open a dim block for streaming thinking content."""
+    console.print()
+    console.rule("[dim]thinking[/dim]", style="dim")
+    console.push_style("dim")
+
+
+def render_streaming_thinking(chunk: str) -> None:
+    """Print a streaming thinking chunk in dim style (no newline)."""
+    console.print(chunk, end="", highlight=False)
+
+
+def render_streaming_thinking_end() -> None:
+    """Close the dim thinking block."""
+    console.pop_style()
+    console.print()
+
+
+def render_streaming_text(chunk: str) -> None:
+    """Print a streaming text chunk inline (no newline)."""
+    console.print(chunk, end="", highlight=False)
+
+
+def render_streaming_end() -> None:
+    """Finalize streaming output (print trailing newline)."""
+    console.print()
+    console.print()
+
+
+def render_tool_start(name: str) -> None:
+    """Show a progress indicator before a tool call."""
+    console.print(f"  [dim]Calling {name}...[/dim]")
+
+
+def render_tool_end(name: str) -> None:
+    """Show completion indicator after a tool call."""
+    console.print(f"  [dim]Completed {name}[/dim]")

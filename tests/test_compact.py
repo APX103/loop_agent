@@ -1,10 +1,27 @@
-"""Tests for microcompact and needs_autocompact."""
+"""Tests for microcompact, needs_autocompact, snip_single_messages, and autocompact."""
 
 from __future__ import annotations
 
-from harness.agent.compact import CLEAR_MARKER, microcompact, needs_autocompact
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from harness.agent.compact import (
+    CLEAR_MARKER,
+    autocompact,
+    microcompact,
+    needs_autocompact,
+    snip_single_messages,
+)
 from harness.config.settings import Settings
-from harness.model.schemas import Message, Role, ToolUseBlock
+from harness.model.schemas import (
+    AssistantResponse,
+    Message,
+    Role,
+    TextBlock,
+    TokenUsage,
+    ToolUseBlock,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -13,7 +30,6 @@ from harness.model.schemas import Message, Role, ToolUseBlock
 
 
 def _make_msg_with_result(tool_use_id: str, content: str) -> Message:
-    """Helper: create a user message containing a tool result dict."""
     return Message.model_construct(
         role=Role.USER,
         content=[
@@ -27,7 +43,6 @@ def _make_msg_with_result(tool_use_id: str, content: str) -> Message:
 
 
 def _make_tool_use_msg(tool_use_id: str, name: str) -> Message:
-    """Helper: create an assistant message with a ToolUseBlock."""
     return Message(
         role=Role.ASSISTANT,
         content=[
@@ -43,7 +58,6 @@ def _make_tool_use_msg(tool_use_id: str, name: str) -> Message:
 
 class TestMicrocompact:
     def test_microcompact_clears_old(self) -> None:
-        """When there are more results than max, oldest ones are cleared."""
         messages = [
             _make_tool_use_msg("id_1", "tool_a"),
             _make_msg_with_result("id_1", "result of tool_a"),
@@ -53,16 +67,13 @@ class TestMicrocompact:
             _make_msg_with_result("id_3", "result of tool_c"),
         ]
 
-        # max_tool_results=2, so oldest 1 should be cleared
         result = microcompact(messages, max_tool_results=2)
 
-        # The first result should be cleared
         first_result_msg = result[1]
         assert isinstance(first_result_msg.content, list)
         assert isinstance(first_result_msg.content[0], dict)
         assert first_result_msg.content[0]["content"] == CLEAR_MARKER
 
-        # The second and third should be untouched
         for idx in [3, 5]:
             msg = result[idx]
             assert isinstance(msg.content, list)
@@ -70,14 +81,12 @@ class TestMicrocompact:
             assert msg.content[0]["content"] != CLEAR_MARKER
 
     def test_microcompact_under_limit(self) -> None:
-        """When under the limit, nothing is cleared."""
         messages = [
             _make_tool_use_msg("id_1", "tool_a"),
             _make_msg_with_result("id_1", "result of tool_a"),
         ]
 
         result = microcompact(messages, max_tool_results=5)
-        # Same messages — nothing changed
         assert len(result) == len(messages)
         result_msg = result[1]
         assert isinstance(result_msg.content, list)
@@ -85,7 +94,6 @@ class TestMicrocompact:
         assert result_msg.content[0]["content"] == "result of tool_a"
 
     def test_microcompact_preserves_non_tool_messages(self) -> None:
-        """Plain text messages should pass through unchanged."""
         messages = [
             Message(role=Role.USER, content="hello"),
             _make_tool_use_msg("id_1", "tool_a"),
@@ -104,16 +112,129 @@ class TestMicrocompact:
 class TestNeedsAutocompact:
     def test_needs_autocompact_below(self) -> None:
         settings = Settings()
-        # Default: context_window=128000, autocompact_buffer=13000
-        # threshold = 115000
+        # Default: context_window=128000, threshold = 128000 * 0.8 = 102400
         assert needs_autocompact(100000, settings) is False
 
     def test_needs_autocompact_above(self) -> None:
         settings = Settings()
-        # threshold = 128000 - 13000 = 115000
-        assert needs_autocompact(115000, settings) is True
+        # threshold = 128000 * 0.8 = 102400
+        assert needs_autocompact(102400, settings) is True
 
     def test_needs_autocompact_exactly_at_threshold(self) -> None:
         settings = Settings()
-        # threshold = 115000, 115000 >= 115000 is True
-        assert needs_autocompact(115000, settings) is True
+        # threshold = 102400, 102400 >= 102400 is True
+        assert needs_autocompact(102400, settings) is True
+
+
+# ---------------------------------------------------------------------------
+# snip_single_messages
+# ---------------------------------------------------------------------------
+
+
+class TestSnipSingleMessages:
+    def test_snip_short_message_unchanged(self) -> None:
+        messages = [
+            Message(role=Role.USER, content="short message"),
+            Message(role=Role.ASSISTANT, content="reply"),
+        ]
+        result = snip_single_messages(messages, token_limit=4000)
+        assert result[0].content == "short message"
+
+    def test_snip_long_message_truncated(self) -> None:
+        long_text = "x" * (10000 * 3)  # ~10000 tokens, well over limit
+        messages = [Message(role=Role.ASSISTANT, content=long_text)]
+        result = snip_single_messages(messages, token_limit=4000)
+        assert len(result[0].content) < len(long_text)
+        assert "truncated" in result[0].content
+
+    def test_snip_preserves_list_content(self) -> None:
+        messages = [
+            Message(
+                role=Role.ASSISTANT,
+                content=[ToolUseBlock(id="t1", name="bash", input={})],
+            ),
+        ]
+        result = snip_single_messages(messages)
+        assert isinstance(result[0].content, list)
+
+
+# ---------------------------------------------------------------------------
+# autocompact
+# ---------------------------------------------------------------------------
+
+
+class TestAutocompact:
+    @pytest.mark.asyncio
+    async def test_autocompact_too_few_messages(self) -> None:
+        """Messages below the minimum threshold should not be compacted."""
+        messages = [
+            Message(role=Role.USER, content="hello"),
+            Message(role=Role.ASSISTANT, content="hi"),
+        ]
+        caller = MagicMock()
+        settings = Settings()
+        result = await autocompact(messages, caller, settings)
+        assert result is messages
+
+    @pytest.mark.asyncio
+    async def test_autocompact_generates_summary(self) -> None:
+        """Should summarize old messages and keep recent ones."""
+        messages = [
+            Message(role=Role.USER, content="turn 1"),
+            Message(role=Role.ASSISTANT, content="reply 1"),
+            Message(role=Role.USER, content="turn 2"),
+            Message(role=Role.ASSISTANT, content="reply 2"),
+            Message(role=Role.USER, content="turn 3"),
+            Message(role=Role.ASSISTANT, content="reply 3"),
+            Message(role=Role.USER, content="turn 4"),
+            Message(role=Role.ASSISTANT, content="reply 4"),
+            Message(role=Role.USER, content="recent"),
+            Message(role=Role.ASSISTANT, content="recent reply"),
+        ]
+
+        caller = MagicMock()
+        summary_response = AssistantResponse(
+            content=[TextBlock(text="Summary of earlier conversation.")],
+            usage=TokenUsage(),
+        )
+
+        async def _fake_stream(*a, **kw):
+            yield summary_response
+
+        caller.stream = _fake_stream
+        settings = Settings()
+        result = await autocompact(messages, caller, settings, keep_recent_turns=2)
+
+        # Should have 1 summary msg + 4 recent messages
+        assert len(result) == 5
+        assert result[0].role == Role.SYSTEM
+        assert "Summary of earlier conversation" in result[0].content
+        # Recent messages preserved
+        assert result[-1].content == "recent reply"
+
+    @pytest.mark.asyncio
+    async def test_autocompact_empty_summary_returns_original(self) -> None:
+        """If model returns empty summary, return original messages."""
+        messages = [
+            Message(role=Role.USER, content="turn 1"),
+            Message(role=Role.ASSISTANT, content="reply 1"),
+            Message(role=Role.USER, content="turn 2"),
+            Message(role=Role.ASSISTANT, content="reply 2"),
+            Message(role=Role.USER, content="turn 3"),
+            Message(role=Role.ASSISTANT, content="reply 3"),
+            Message(role=Role.USER, content="turn 4"),
+            Message(role=Role.ASSISTANT, content="reply 4"),
+            Message(role=Role.USER, content="recent"),
+            Message(role=Role.ASSISTANT, content="recent reply"),
+        ]
+
+        caller = MagicMock()
+        empty_response = AssistantResponse(content=[], usage=TokenUsage())
+
+        async def _fake_stream(*a, **kw):
+            yield empty_response
+
+        caller.stream = _fake_stream
+        settings = Settings()
+        result = await autocompact(messages, caller, settings)
+        assert result is messages

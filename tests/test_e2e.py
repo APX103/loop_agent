@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -14,6 +15,11 @@ from harness.model.schemas import (
     TokenUsage,
     ToolUseBlock,
 )
+
+
+async def _mock_stream(response: AssistantResponse) -> AsyncGenerator:
+    """Create a mock streaming generator that yields a final AssistantResponse."""
+    yield response
 
 
 # ---------------------------------------------------------------------------
@@ -39,15 +45,16 @@ class TestE2ESimpleConversation:
             usage=TokenUsage(input_tokens=10, output_tokens=5),
         )
 
-        app.caller.call = AsyncMock(return_value=response)
+        app.caller.stream = lambda *a, **kw: _mock_stream(response)
 
         loop = await app.create_query_loop()
         events = []
         async for event in loop.run("Hello"):
             events.append(event)
 
-        assert len(events) == 1
-        assert events[0].text == "Hello! I'm Harness Agent."
+        final = [e for e in events if isinstance(e, AssistantResponse)]
+        assert len(final) == 1
+        assert final[0].text == "Hello! I'm Harness Agent."
 
         await app.close()
 
@@ -70,7 +77,6 @@ class TestE2EToolCallLoop:
             settings=Settings(),
         )
 
-        # Create a test file in the working directory
         test_file = tmp_path / "test.txt"
         test_file.write_text("hello world", encoding="utf-8")
 
@@ -90,16 +96,20 @@ class TestE2EToolCallLoop:
             usage=TokenUsage(input_tokens=30, output_tokens=5),
         )
 
-        app.caller.call = AsyncMock(side_effect=[tool_response, final_response])
+        app.caller.stream = MagicMock(side_effect=[
+            _mock_stream(tool_response),
+            _mock_stream(final_response),
+        ])
 
         loop = await app.create_query_loop()
         events = []
         async for event in loop.run("Read the file"):
             events.append(event)
 
-        assert len(events) == 1
-        assert events[0].text == "Here is the file content."
-        assert app.caller.call.call_count == 2
+        final = [e for e in events if isinstance(e, AssistantResponse)]
+        assert len(final) == 1
+        assert final[0].text == "Here is the file content."
+        assert app.caller.stream.call_count == 2
 
         await app.close()
 

@@ -7,10 +7,11 @@ import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 
+from harness.agent.compact import autocompact, microcompact, needs_autocompact, snip_single_messages
 from harness.agent.context import build_system_prompt
 from harness.agent.state import QueryState, TurnTracker
 from harness.config.settings import Settings
-from harness.model.caller import ModelCaller
+from harness.model.caller import ModelCaller, build_api_messages
 from harness.model.schemas import (
     AssistantResponse,
     Message,
@@ -20,6 +21,7 @@ from harness.model.schemas import (
     ToolCall,
     ToolUseBlock,
 )
+from harness.model.tokens import count_messages_tokens
 from harness.tools.base import ToolContext, ToolResult
 from harness.tools.registry import ToolRegistry
 
@@ -130,11 +132,15 @@ class QueryLoop:
         existing_messages: list[Message] | None = None,
         existing_tracker: TurnTracker | None = None,
         existing_usage: TokenUsage | None = None,
-    ) -> AsyncGenerator[AssistantResponse, None]:
-        """Execute the query loop and yield final responses.
+    ) -> AsyncGenerator[tuple[str, Any] | AssistantResponse, None]:
+        """Execute the query loop, yielding streaming events and final responses.
 
-        If *existing_messages* is provided the conversation continues from
-        that point instead of starting from scratch.
+        Yield types:
+          - ``("thinking", chunk_str)`` — streaming thinking delta
+          - ``("text", chunk_str)`` — streaming text delta
+          - ``("tool_start", tool_name)`` — tool execution about to begin
+          - ``("tool_end", tool_name)`` — tool execution finished
+          - ``AssistantResponse`` — final response for a completed turn
         """
         state = QueryState(settings=self._settings)
         if existing_messages is not None:
@@ -177,19 +183,47 @@ class QueryLoop:
                     )
                 )
 
+            # --- Context management: microcompact + snip + autocompact ---
+            api_msgs = build_api_messages(state.messages)
+            current_tokens = count_messages_tokens(api_msgs)
+            state.messages = snip_single_messages(state.messages)
+            state.messages = microcompact(state.messages)
+
+            if needs_autocompact(current_tokens, self._settings):
+                state.messages = await autocompact(
+                    state.messages,
+                    caller=self._caller,
+                    settings=self._settings,
+                )
+                if len(state.messages) < len(api_msgs):
+                    state.is_compacted = True
+
             try:
                 system_prompt = self._get_system_prompt()
                 tool_schemas = self._registry.get_api_schemas()
 
-                response = await self._caller.call(
+                # Stream the model response
+                response: AssistantResponse | None = None
+                async for event in self._caller.stream(
                     messages=state.messages,
                     system=system_prompt,
                     tools=tool_schemas if tool_schemas else None,
-                )
+                ):
+                    if isinstance(event, tuple):
+                        yield event
+                    else:
+                        response = event
             except Exception as exc:
                 logger.exception("Model call failed in turn %d", state.tracker.turn_count)
                 yield AssistantResponse(
                     content=[TextBlock(text=f"Error: {exc}")],
+                    usage=TokenUsage(),
+                )
+                return
+
+            if response is None:
+                yield AssistantResponse(
+                    content=[TextBlock(text="Error: empty response from model.")],
                     usage=TokenUsage(),
                 )
                 return
@@ -245,6 +279,10 @@ class QueryLoop:
             )
 
             for batch in batches:
+                tool_names = [b["name"] for b in batch]
+                for name in tool_names:
+                    yield ("tool_start", name)
+
                 if len(batch) == 1:
                     call_d = batch[0]
                     tc = ToolCall(id=call_d["id"], name=call_d["name"], input=call_d["input"])
@@ -281,6 +319,9 @@ class QueryLoop:
                                 ],
                             )
                         )
+
+                for name in tool_names:
+                    yield ("tool_end", name)
 
         # Exhausted max turns
         yield AssistantResponse(
