@@ -78,15 +78,24 @@ class QueryLoop:
     # ------------------------------------------------------------------
 
     async def run(
-        self, user_input: str
+        self,
+        user_input: str,
+        existing_messages: list[Message] | None = None,
+        existing_tracker: TurnTracker | None = None,
+        existing_usage: TokenUsage | None = None,
     ) -> AsyncGenerator[AssistantResponse, None]:
         """Execute the query loop and yield final responses.
 
-        This is an async generator that may yield multiple
-        ``AssistantResponse`` objects (e.g. streaming chunks), but in the
-        non-streaming path it yields exactly one response before returning.
+        If *existing_messages* is provided the conversation continues from
+        that point instead of starting from scratch.
         """
         state = QueryState(settings=self._settings)
+        if existing_messages is not None:
+            state.messages = existing_messages
+        if existing_tracker is not None:
+            state.tracker = existing_tracker
+        if existing_usage is not None:
+            state.total_usage = existing_usage
         state.messages.append(Message(role=Role.USER, content=user_input))
 
         while state.tracker.turn_count < MAX_TURNS:

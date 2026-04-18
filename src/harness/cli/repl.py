@@ -13,7 +13,8 @@ from prompt_toolkit.history import InMemoryHistory
 from harness.agent.loop import QueryLoop
 from harness.cli.commands import handle_slash_command
 from harness.cli.renderer import render_response, render_error, render_info, render_thinking
-from harness.model.schemas import AssistantResponse, TokenUsage
+from harness.model.schemas import AssistantResponse, Message, TokenUsage
+from harness.agent.state import TurnTracker
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,8 @@ class REPL:
         self._query_loop_factory = query_loop_factory
         self._session: PromptSession[str] = PromptSession(history=InMemoryHistory())
         self._total_usage = TokenUsage()
+        self._messages: list[Message] = []
+        self._tracker = TurnTracker()
 
     # ------------------------------------------------------------------
     # Public API
@@ -82,6 +85,8 @@ class REPL:
 
             if result.clear_history:
                 self._total_usage = TokenUsage()
+                self._messages = []
+                self._tracker = TurnTracker()
 
             if result.exit_repl:
                 break
@@ -105,7 +110,12 @@ class REPL:
 
         try:
             response: AssistantResponse
-            async for response in loop.run(user_input):
+            async for response in loop.run(
+                user_input,
+                existing_messages=self._messages,
+                existing_tracker=self._tracker,
+                existing_usage=self._total_usage,
+            ):
                 # Track usage
                 self._total_usage.input_tokens += response.usage.input_tokens
                 self._total_usage.output_tokens += response.usage.output_tokens
