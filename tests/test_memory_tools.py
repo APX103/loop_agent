@@ -1,0 +1,68 @@
+"""Tests for memory tools (save_memory, search_memory)."""
+
+import os
+
+import pytest
+
+from harness.tools.memory import SaveMemoryTool, SearchMemoryTool
+from harness.tools.base import ToolContext
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    mem_dir = str(tmp_path / "memory")
+    os.makedirs(mem_dir, exist_ok=True)
+    return ToolContext(
+        working_dir=str(tmp_path),
+        env={"memory_dir": mem_dir, "episodic_db": str(tmp_path / "episodic.db")},
+    )
+
+
+@pytest.mark.asyncio
+async def test_save_memory(ctx):
+    tool = SaveMemoryTool()
+    result = await tool.execute(
+        {"category": "user", "content": "User's name is Alice"},
+        ctx,
+    )
+    assert result.is_error is False
+    assert "Saved" in result.content
+
+
+@pytest.mark.asyncio
+async def test_save_memory_empty_content(ctx):
+    tool = SaveMemoryTool()
+    result = await tool.execute(
+        {"category": "user", "content": "  "},
+        ctx,
+    )
+    assert result.is_error is True
+
+
+@pytest.mark.asyncio
+async def test_save_and_verify_persists(ctx):
+    tool = SaveMemoryTool()
+    await tool.execute(
+        {"category": "project", "content": "This is a React project"},
+        ctx,
+    )
+    from harness.memory.prompt_memory import PromptMemory
+    mem = PromptMemory(memory_dir=ctx.env["memory_dir"])
+    content = await mem.load_all()
+    assert "This is a React project" in content
+    assert "[project]" in content
+
+
+@pytest.mark.asyncio
+async def test_search_memory_no_results(ctx):
+    tool = SearchMemoryTool()
+    result = await tool.execute({"query": "nonexistent_xyz"}, ctx)
+    assert "No matching" in result.content
+    assert result.is_error is False
+
+
+@pytest.mark.asyncio
+async def test_search_memory_empty_query(ctx):
+    tool = SearchMemoryTool()
+    result = await tool.execute({"query": ""}, ctx)
+    assert result.is_error is True

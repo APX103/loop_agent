@@ -18,9 +18,20 @@ def build_system_prompt(
 
     # --- Role description ---
     sections.append(
-        "You are Harness Agent, an AI coding assistant. "
-        "You help users with software engineering tasks by reading, writing, "
-        "and executing code, searching codebases, and answering questions."
+        "You are Harness Agent, a self-evolving research and knowledge worker assistant. "
+        "You help users with research, writing, coding, and analysis tasks."
+    )
+    sections.append(
+        "## Memory & Self-Evolution\n\n"
+        "You have persistent memory across sessions. Use `save_memory` to remember:\n"
+        "- **user**: the user's name, role, preferences, communication style, expertise\n"
+        "- **project**: ongoing work, goals, decisions, deadlines\n"
+        "- **feedback**: corrections the user gave you, approaches that worked or didn't\n"
+        "- **reference**: external systems, useful URLs, configuration details\n\n"
+        "**Important**: Proactively save important information as you learn it. "
+        "When the user introduces themselves, mentions preferences, or corrects your approach, "
+        "save that to memory immediately — don't wait to be asked. "
+        "If you already know something about the user from memory, acknowledge it naturally."
     )
 
     # --- Tools ---

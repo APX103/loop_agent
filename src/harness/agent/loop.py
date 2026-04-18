@@ -39,6 +39,8 @@ class QueryLoop:
         working_dir: str,
         memory_content: str = "",
         skill_index: str = "",
+        memory_dir: str = "",
+        episodic_db: str = "",
     ) -> None:
         self._settings = settings
         self._caller = caller
@@ -46,6 +48,8 @@ class QueryLoop:
         self._working_dir = working_dir
         self._memory_content = memory_content
         self._skill_index = skill_index
+        self._memory_dir = memory_dir
+        self._episodic_db = episodic_db
         self._system_prompt_cache: str | None = None
 
     # ------------------------------------------------------------------
@@ -152,7 +156,10 @@ class QueryLoop:
                 })
 
             batches = ToolRegistry.partition_tool_calls(call_dicts)
-            tool_ctx = ToolContext(working_dir=self._working_dir)
+            tool_ctx = ToolContext(
+                working_dir=self._working_dir,
+                env={"memory_dir": self._memory_dir, "episodic_db": self._episodic_db},
+            )
 
             for batch in batches:
                 if len(batch) == 1:

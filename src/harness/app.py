@@ -12,6 +12,7 @@ from harness.model.caller import ModelCaller
 from harness.tools.files import ReadFileTool, WriteFileTool, EditFileTool
 from harness.tools.mcp.adapter import MCPToolAdapter
 from harness.tools.mcp.client import MCPClient
+from harness.tools.memory import SaveMemoryTool, SearchMemoryTool
 from harness.tools.shell import BashTool, GlobTool, GrepTool
 from harness.tools.web import WebFetchTool
 from harness.tools.registry import ToolRegistry
@@ -97,6 +98,8 @@ class HarnessApp:
         self._registry.register(GlobTool())
         self._registry.register(GrepTool())
         self._registry.register(WebFetchTool())
+        self._registry.register(SaveMemoryTool())
+        self._registry.register(SearchMemoryTool())
 
     # ------------------------------------------------------------------
     # Query loop creation
@@ -157,6 +160,8 @@ class HarnessApp:
             working_dir=self._working_dir,
             memory_content=memory_content,
             skill_index=skill_index,
+            memory_dir=self._memory_dir,
+            episodic_db=self._episodic_db,
         )
 
     # ------------------------------------------------------------------

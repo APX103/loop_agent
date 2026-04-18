@@ -130,5 +130,7 @@ class TestE2EFullAppTools:
             "glob",
             "grep",
             "web_fetch",
+            "save_memory",
+            "search_memory",
         }
         assert tool_names == expected
