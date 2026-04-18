@@ -1,0 +1,46 @@
+"""Agent turn tracker and query state for the Harness Agent."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from harness.config.settings import Settings
+from harness.model.schemas import Message, TokenUsage
+
+
+@dataclass
+class TurnTracker:
+    """Tracks turn-level metrics across a query loop."""
+
+    turn_count: int = 0
+    total_tool_calls: int = 0
+    errors_recovered: int = 0
+    user_corrections: int = 0
+
+    def increment(self) -> None:
+        """Advance the turn counter by one."""
+        self.turn_count += 1
+
+    def add_tool_calls(self, n: int) -> None:
+        """Record *n* tool invocations made in this turn."""
+        self.total_tool_calls += n
+
+    def record_error_recovery(self) -> None:
+        """Note that an error was recovered during execution."""
+        self.errors_recovered += 1
+
+    def record_user_correction(self) -> None:
+        """Note that a user correction was applied."""
+        self.user_corrections += 1
+
+
+@dataclass
+class QueryState:
+    """Mutable state carried through a single query execution."""
+
+    settings: Settings
+    messages: list[Message] = field(default_factory=list)
+    total_usage: TokenUsage = field(default_factory=TokenUsage)
+    tracker: TurnTracker = field(default_factory=TurnTracker)
+    autocompact_failures: int = 0
+    is_compacted: bool = False
