@@ -4,32 +4,60 @@ from __future__ import annotations
 
 from harness.tools.base import ToolContext, ToolResult
 
+_MEMORY_GUIDANCE = (
+    "WHEN TO SAVE (save proactively, don't wait for the user to ask):\n"
+    "- When the user tells you their name, role, or background\n"
+    "- When you learn a preference (communication style, tools, workflow)\n"
+    "- When the user corrects you (save the correction as feedback)\n"
+    "- When you discover project context (goals, constraints, deadlines)\n"
+    "- When a pattern repeats that could help in future sessions\n"
+    "- When the user says 'remember this' or 'keep in mind'\n\n"
+    "WHEN TO SEARCH:\n"
+    "- When starting a new session to recall context\n"
+    "- When the user references something from a past conversation\n"
+    "- When you need context about the user or project\n\n"
+    "CATEGORIES:\n"
+    "- user: name, role, preferences, expertise, communication style\n"
+    "- feedback: corrections, validated approaches, repeated mistakes\n"
+    "- project: goals, decisions, constraints, deadlines, architecture\n"
+    "- reference: external systems, URLs, configuration, useful resources"
+)
+
 
 class SaveMemoryTool:
-    """Save important information to persistent memory.
-
-    Use this to remember facts about the user, project context,
-    preferences, and anything that should persist across sessions.
-    """
+    """Save important information to persistent memory."""
 
     name = "save_memory"
     description = (
-        "Save important information to persistent memory that persists across sessions. "
-        "Use this proactively when you learn something about the user (name, role, preferences), "
-        "discover project context, or identify reusable patterns. "
-        "Memories are loaded automatically in future sessions."
+        "Save important information to persistent memory. "
+        "Actions: 'add' (append new memory), 'replace' (update existing), "
+        "'remove' (delete a memory entry). "
+        "Categories: user, feedback, project, reference. "
+        "Proactively save important information as you learn it.\n\n"
+        + _MEMORY_GUIDANCE
     )
     input_schema = {
         "type": "object",
         "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["add", "replace", "remove"],
+                "description": "Action to perform. Default: add.",
+            },
             "category": {
                 "type": "string",
-                "description": "Memory category: user, feedback, project, or reference",
                 "enum": ["user", "feedback", "project", "reference"],
+                "description": "Memory category.",
             },
             "content": {
                 "type": "string",
-                "description": "The information to remember",
+                "description": "For 'add': the information to remember. "
+                "For 'replace': the new content (use 'old_content' for what to replace). "
+                "For 'remove': the content to delete.",
+            },
+            "old_content": {
+                "type": "string",
+                "description": "Required for 'replace': the existing content to find and replace.",
             },
         },
         "required": ["category", "content"],
@@ -38,6 +66,7 @@ class SaveMemoryTool:
     is_read_only = False
 
     async def execute(self, input_data: dict, ctx: ToolContext) -> ToolResult:
+        action = input_data.get("action", "add")
         category = input_data.get("category", "user")
         content = input_data.get("content", "")
 
@@ -48,8 +77,24 @@ class SaveMemoryTool:
             from harness.memory.prompt_memory import PromptMemory
 
             mem = PromptMemory(memory_dir=ctx.env.get("memory_dir", "~/.harness/memory"))
-            await mem.save(category, content)
-            return ToolResult(content=f"Saved to {category} memory.")
+
+            if action == "add":
+                await mem.save(category, content)
+                return ToolResult(content=f"Saved to {category} memory.")
+            elif action == "replace":
+                old_content = input_data.get("old_content", "")
+                if not old_content.strip():
+                    return ToolResult(
+                        content="'old_content' is required for replace action.",
+                        is_error=True,
+                    )
+                await mem.replace(category, old_content, content)
+                return ToolResult(content=f"Replaced in {category} memory.")
+            elif action == "remove":
+                await mem.remove(category, content)
+                return ToolResult(content=f"Removed from {category} memory.")
+            else:
+                return ToolResult(content=f"Unknown action: {action}", is_error=True)
         except Exception as e:
             return ToolResult(content=f"Failed to save memory: {e}", is_error=True)
 
@@ -61,7 +106,8 @@ class SearchMemoryTool:
     description = (
         "Search through past session archives and experiences. "
         "Use this to recall what happened in previous conversations, "
-        "find patterns, or retrieve context from earlier work."
+        "find patterns, or retrieve context from earlier work.\n\n"
+        + _MEMORY_GUIDANCE
     )
     input_schema = {
         "type": "object",

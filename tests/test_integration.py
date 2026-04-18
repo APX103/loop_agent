@@ -25,7 +25,7 @@ class TestHarnessAppInit:
         assert app.memory_loader is not None
 
     def test_app_has_all_tools(self, tmp_path):
-        """HarnessApp should register all 9 built-in tools."""
+        """HarnessApp should register all 11 built-in tools."""
         app = HarnessApp(
             working_dir=str(tmp_path),
             memory_dir=str(tmp_path / "memory"),
@@ -44,6 +44,8 @@ class TestHarnessAppInit:
             "web_fetch",
             "save_memory",
             "search_memory",
+            "skill_manage",
+            "skill_view",
         }
         assert tool_names == expected
 

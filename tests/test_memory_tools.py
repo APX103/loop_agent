@@ -66,3 +66,55 @@ async def test_search_memory_empty_query(ctx):
     tool = SearchMemoryTool()
     result = await tool.execute({"query": ""}, ctx)
     assert result.is_error is True
+
+
+@pytest.mark.asyncio
+async def test_save_memory_replace(ctx):
+    tool = SaveMemoryTool()
+    await tool.execute(
+        {"action": "add", "category": "user", "content": "Name is Bob"},
+        ctx,
+    )
+    result = await tool.execute(
+        {"action": "replace", "category": "user", "old_content": "Name is Bob", "content": "Name is Alice"},
+        ctx,
+    )
+    assert result.is_error is False
+    assert "Replaced" in result.content
+
+    from harness.memory.prompt_memory import PromptMemory
+    mem = PromptMemory(memory_dir=ctx.env["memory_dir"])
+    content = await mem.load_all()
+    assert "Name is Alice" in content
+    assert "Name is Bob" not in content
+
+
+@pytest.mark.asyncio
+async def test_save_memory_remove(ctx):
+    tool = SaveMemoryTool()
+    await tool.execute(
+        {"action": "add", "category": "project", "content": "Temp note"},
+        ctx,
+    )
+    result = await tool.execute(
+        {"action": "remove", "category": "project", "content": "Temp note"},
+        ctx,
+    )
+    assert result.is_error is False
+    assert "Removed" in result.content
+
+    from harness.memory.prompt_memory import PromptMemory
+    mem = PromptMemory(memory_dir=ctx.env["memory_dir"])
+    content = await mem.load_all()
+    assert "Temp note" not in content
+
+
+@pytest.mark.asyncio
+async def test_save_memory_replace_no_old_content(ctx):
+    tool = SaveMemoryTool()
+    result = await tool.execute(
+        {"action": "replace", "category": "user", "content": "New content"},
+        ctx,
+    )
+    assert result.is_error is True
+    assert "old_content" in result.content

@@ -53,6 +53,33 @@ class PromptMemory:
         else:
             self._file_path.write_text(line, encoding="utf-8")
 
+    async def replace(self, memory_type: str, old_content: str, new_content: str) -> None:
+        """Replace a specific memory entry matching *old_content*."""
+        type_str = getattr(memory_type, "value", memory_type)
+        if not self._file_path.exists():
+            return
+
+        existing = self._file_path.read_text(encoding="utf-8")
+        old_line = f"- [{type_str}] {old_content}\n"
+        new_line = f"- [{type_str}] {new_content}\n"
+
+        if old_line in existing:
+            existing = existing.replace(old_line, new_line, 1)
+            self._file_path.write_text(existing, encoding="utf-8")
+
+    async def remove(self, memory_type: str, content: str) -> None:
+        """Remove a specific memory entry matching *content*."""
+        type_str = getattr(memory_type, "value", memory_type)
+        if not self._file_path.exists():
+            return
+
+        existing = self._file_path.read_text(encoding="utf-8")
+        target_line = f"- [{type_str}] {content}\n"
+
+        if target_line in existing:
+            existing = existing.replace(target_line, "", 1)
+            self._file_path.write_text(existing, encoding="utf-8")
+
     async def load_all(self) -> str:
         """Return the full file contents, or ``""`` if the file does not exist."""
         if not self._file_path.exists():

@@ -41,6 +41,7 @@ class QueryLoop:
         skill_index: str = "",
         memory_dir: str = "",
         episodic_db: str = "",
+        skills_dir: str = "",
     ) -> None:
         self._settings = settings
         self._caller = caller
@@ -50,6 +51,7 @@ class QueryLoop:
         self._skill_index = skill_index
         self._memory_dir = memory_dir
         self._episodic_db = episodic_db
+        self._skills_dir = skills_dir
         self._system_prompt_cache: str | None = None
 
     # ------------------------------------------------------------------
@@ -57,7 +59,7 @@ class QueryLoop:
     # ------------------------------------------------------------------
 
     def _get_system_prompt(self) -> str:
-        """Return the cached system prompt, building it on first access."""
+        """Return the cached system prompt (frozen snapshot for this session)."""
         if self._system_prompt_cache is None:
             self._system_prompt_cache = build_system_prompt(
                 working_dir=self._working_dir,
@@ -76,6 +78,47 @@ class QueryLoop:
         for tool in tools:
             lines.append(f"- **{tool.name}**: {tool.description}")
         return "\n".join(lines)
+
+    # ------------------------------------------------------------------
+    # Nudge system
+    # ------------------------------------------------------------------
+
+    def _should_nudge_memory(self, tracker: TurnTracker) -> bool:
+        """Check if it's time to nudge the agent to save memories."""
+        interval = self._settings.agent.nudge_interval
+        return tracker.turns_since_memory > 0 and tracker.turns_since_memory >= interval
+
+    def _should_nudge_skill(self, tracker: TurnTracker) -> bool:
+        """Check if it's time to nudge the agent to create/update skills."""
+        interval = self._settings.agent.nudge_interval * 3
+        return tracker.iters_since_skill > 0 and tracker.iters_since_skill >= interval
+
+    def _build_memory_nudge_prompt(self) -> str:
+        return (
+            "\n[SYSTEM NUDGE] You've completed several turns without saving any memories. "
+            "Take a moment to review the conversation and save anything worth remembering:\n"
+            "- Did the user mention preferences, their role, or background?\n"
+            "- Were there any corrections or feedback worth recording?\n"
+            "- Did you learn something about the project that should persist?\n"
+            "Use `save_memory` if you find anything worth remembering, or continue working if not."
+        )
+
+    def _build_skill_nudge_prompt(self) -> str:
+        return (
+            "\n[SYSTEM NUDGE] You've been working for a while. Consider creating or updating a skill:\n"
+            "- Have you repeated a multi-step pattern that could be codified?\n"
+            "- Was there an error-recovery sequence worth capturing?\n"
+            "- Did you learn a new debugging or analysis approach?\n"
+            "Use `skill_manage` to create/update a skill, or continue working if not."
+        )
+
+    # ------------------------------------------------------------------
+    # Emergency flush
+    # ------------------------------------------------------------------
+
+    def _should_emergency_flush(self, state: QueryState) -> bool:
+        """Check if we should flush memories before context is lost."""
+        return state.is_compacted or state.autocompact_failures > 0
 
     # ------------------------------------------------------------------
     # Main entry point
@@ -104,6 +147,35 @@ class QueryLoop:
 
         while state.tracker.turn_count < MAX_TURNS:
             state.tracker.increment()
+
+            # --- Check for nudges before calling the model ---
+            nudge_text = self._check_nudges(state.tracker)
+
+            # --- Check for emergency flush before context is compressed ---
+            flush_text = ""
+            if self._should_emergency_flush(state):
+                flush_text = self._build_emergency_flush_prompt()
+
+            # --- Inject nudge/flush as a system note if needed ---
+            if nudge_text or flush_text:
+                inject_parts = []
+                if flush_text:
+                    inject_parts.append(flush_text)
+                if nudge_text:
+                    inject_parts.append(nudge_text)
+                inject_msg = "\n".join(inject_parts)
+                state.messages.append(
+                    Message.model_construct(
+                        role=Role.USER,
+                        content=[
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "nudge",
+                                "content": inject_msg,
+                            }
+                        ],
+                    )
+                )
 
             try:
                 system_prompt = self._get_system_prompt()
@@ -143,6 +215,13 @@ class QueryLoop:
             tool_use_blocks = response.tool_calls
             state.tracker.add_tool_calls(len(tool_use_blocks))
 
+            # Reset nudge counters if agent voluntarily used memory/skill tools
+            for block in tool_use_blocks:
+                if block.name == "save_memory":
+                    state.tracker.reset_memory_counter()
+                elif block.name == "skill_manage":
+                    state.tracker.reset_skill_counter()
+
             # Build call dicts enriched with concurrency-safety info
             call_dicts: list[dict[str, Any]] = []
             for block in tool_use_blocks:
@@ -158,12 +237,15 @@ class QueryLoop:
             batches = ToolRegistry.partition_tool_calls(call_dicts)
             tool_ctx = ToolContext(
                 working_dir=self._working_dir,
-                env={"memory_dir": self._memory_dir, "episodic_db": self._episodic_db},
+                env={
+                    "memory_dir": self._memory_dir,
+                    "episodic_db": self._episodic_db,
+                    "skills_dir": self._skills_dir,
+                },
             )
 
             for batch in batches:
                 if len(batch) == 1:
-                    # Single call — execute directly
                     call_d = batch[0]
                     tc = ToolCall(id=call_d["id"], name=call_d["name"], input=call_d["input"])
                     result = await self._registry.execute_tool(tc, tool_ctx)
@@ -180,7 +262,6 @@ class QueryLoop:
                         )
                     )
                 else:
-                    # Batch — parallel execution via asyncio.gather
                     async def _exec(cd: dict[str, Any]) -> tuple[str, ToolResult]:
                         tc = ToolCall(id=cd["id"], name=cd["name"], input=cd["input"])
                         r = await self._registry.execute_tool(tc, tool_ctx)
@@ -205,4 +286,24 @@ class QueryLoop:
         yield AssistantResponse(
             content=[TextBlock(text="Reached maximum turn limit.")],
             usage=TokenUsage(),
+        )
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _check_nudges(self, tracker: TurnTracker) -> str:
+        """Check and build nudge text if any nudge condition is met."""
+        parts: list[str] = []
+        if self._should_nudge_memory(tracker):
+            parts.append(self._build_memory_nudge_prompt())
+        if self._should_nudge_skill(tracker):
+            parts.append(self._build_skill_nudge_prompt())
+        return "\n".join(parts)
+
+    def _build_emergency_flush_prompt(self) -> str:
+        return (
+            "\n[SYSTEM] Context is about to be compressed. "
+            "If there's anything important from this conversation worth remembering, "
+            "use `save_memory` now before the details are lost."
         )
