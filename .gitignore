@@ -14,3 +14,4 @@ data/
 .ruff_cache/
 *.so
 .DS_Store
+.env
