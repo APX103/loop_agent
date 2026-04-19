@@ -285,6 +285,8 @@ class REPL:
             for p in sorted(skills_dir.glob("*.md")):
                 lines.append(f"- {p.stem}")
             render_info("Available Skills:\n" + "\n".join(lines) if lines else "No skills found.")
+        elif command == "consolidate":
+            self._run_consolidate()
 
     def _load_identity_file(self, filename: str) -> str:
         """Load an identity file from the app's memory directory."""
@@ -295,6 +297,37 @@ class REPL:
         if not path.exists():
             return ""
         return path.read_text(encoding="utf-8")
+
+    def _run_consolidate(self) -> None:
+        """Run memory consolidation synchronously (called from REPL command)."""
+        if self._app is None:
+            render_info("No application configured.")
+            return
+        import asyncio
+        try:
+            from harness.memory.fact_store import FactStore
+            from harness.memory.consolidator import MemoryConsolidator
+
+            store = FactStore(self._app._episodic_db)
+            store._create_tables()
+            consolidator = MemoryConsolidator(
+                fact_store=store,
+                caller=self._app.caller,
+            )
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                render_info("Cannot run consolidation from within an async context.")
+                return
+            report = loop.run_until_complete(consolidator.consolidate())
+            render_info(
+                f"Consolidation complete:\n"
+                f"  merged: {report.facts_merged}\n"
+                f"  demoted: {report.facts_demoted}\n"
+                f"  deleted: {report.facts_deleted}\n"
+                f"  scratchpad cleared: {report.scratchpad_cleared}"
+            )
+        except Exception as exc:
+            render_error(f"Consolidation failed: {exc}")
 
     def _render_usage(self) -> None:
         """Print a compact token-usage summary."""

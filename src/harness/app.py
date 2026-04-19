@@ -18,6 +18,7 @@ from harness.tools.mcp.client import MCPClient
 from harness.tools.memory import SaveMemoryTool, SearchMemoryTool
 from harness.tools.shell import BashTool, GlobTool, GrepTool
 from harness.tools.skill_manage import SkillManageTool, SkillViewTool
+from harness.tools.core_memory import CoreMemoryTool, FactManageTool
 from harness.tools.web import WebFetchTool
 from harness.tools.registry import ToolRegistry
 
@@ -122,13 +123,20 @@ class HarnessApp:
         self._registry.register(SearchMemoryTool())
         self._registry.register(SkillManageTool())
         self._registry.register(SkillViewTool())
+        self._registry.register(CoreMemoryTool())
+        self._registry.register(FactManageTool())
 
     # ------------------------------------------------------------------
     # Query loop creation
     # ------------------------------------------------------------------
 
     async def initialize(self) -> None:
-        """Async initialization: connect to MCP servers and register their tools."""
+        """Async initialization: run migration, connect to MCP servers, register tools."""
+        from harness.memory.migration import migrate_memory
+        try:
+            await migrate_memory(self._memory_dir, self._episodic_db)
+        except Exception:
+            logger.warning("Memory migration failed (non-fatal)", exc_info=True)
         await self._register_mcp_tools()
 
     async def _register_mcp_tools(self) -> None:
@@ -169,18 +177,43 @@ class HarnessApp:
     async def create_query_loop(self) -> QueryLoop:
         """Create a fully-wired ``QueryLoop`` instance.
 
-        Loads prompt content, soul, and skill index from memory, then assembles
-        the query loop with all components.
+        Loads prompt content, soul, skill index, core blocks, and facts from
+        memory, then assembles the query loop with all components.
         """
         from harness.agent.identity import load_identity
         from harness.agent.soul import load_soul
         from harness.agent.user_profile import load_user_profile
+        from harness.memory.core_blocks import CoreBlocks
+        from harness.memory.fact_store import FactStore
+        from harness.memory.extractor import FactExtractor
 
         memory_content = await self._memory_loader.load_prompt_content()
         skill_index = await self._memory_loader.format_skill_index()
         soul_content = load_soul(self._memory_dir)
         identity_content = load_identity(self._memory_dir)
         user_profile_content = load_user_profile(self._memory_dir)
+
+        # Layered memory components
+        core_blocks = CoreBlocks(self._episodic_db)
+        core_blocks._create_tables()
+        fact_store = FactStore(self._episodic_db)
+        fact_store._create_tables()
+
+        await core_blocks.initialize_defaults()
+        core_blocks_content = await core_blocks.format_for_prompt()
+
+        top_facts = await fact_store.get_top_facts(
+            limit=self._settings.memory.working_facts_limit,
+        )
+        top_facts_content = "\n".join(
+            f"- [{f.importance}] ({f.category}) {f.content}" for f in top_facts
+        )
+
+        extraction_model = self._settings.memory.extraction_model or None
+        fact_extractor = FactExtractor(
+            caller=self._caller,
+            extraction_model=extraction_model,
+        )
 
         return QueryLoop(
             settings=self._settings,
@@ -195,6 +228,11 @@ class HarnessApp:
             memory_dir=self._memory_dir,
             episodic_db=self._episodic_db,
             skills_dir=self._skills_dir,
+            core_blocks_content=core_blocks_content,
+            top_facts_content=top_facts_content,
+            fact_store=fact_store,
+            core_blocks=core_blocks,
+            fact_extractor=fact_extractor,
         )
 
     # ------------------------------------------------------------------

@@ -18,12 +18,14 @@ class TurnTracker:
     user_corrections: int = 0
     turns_since_memory: int = 0
     iters_since_skill: int = 0
+    turns_since_extraction: int = 0
 
     def increment(self) -> None:
         """Advance the turn counter by one."""
         self.turn_count += 1
         self.turns_since_memory += 1
         self.iters_since_skill += 1
+        self.turns_since_extraction += 1
 
     def add_tool_calls(self, n: int) -> None:
         """Record *n* tool invocations made in this turn."""
@@ -36,6 +38,10 @@ class TurnTracker:
     def reset_skill_counter(self) -> None:
         """Reset the skill nudge counter (called after agent uses skill_manage)."""
         self.iters_since_skill = 0
+
+    def reset_extraction_counter(self) -> None:
+        """Reset the extraction counter (called after fact extraction)."""
+        self.turns_since_extraction = 0
 
     def record_error_recovery(self) -> None:
         """Note that an error was recovered during execution."""

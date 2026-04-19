@@ -47,6 +47,11 @@ class QueryLoop:
         memory_dir: str = "",
         episodic_db: str = "",
         skills_dir: str = "",
+        core_blocks_content: str = "",
+        top_facts_content: str = "",
+        fact_store=None,
+        core_blocks=None,
+        fact_extractor=None,
     ) -> None:
         self._settings = settings
         self._caller = caller
@@ -60,6 +65,11 @@ class QueryLoop:
         self._memory_dir = memory_dir
         self._episodic_db = episodic_db
         self._skills_dir = skills_dir
+        self._core_blocks_content = core_blocks_content
+        self._top_facts_content = top_facts_content
+        self._fact_store = fact_store
+        self._core_blocks = core_blocks
+        self._fact_extractor = fact_extractor
         self._system_prompt_cache: str | None = None
 
     # ------------------------------------------------------------------
@@ -69,15 +79,35 @@ class QueryLoop:
     def _get_system_prompt(self) -> str:
         """Return the cached system prompt (frozen snapshot for this session)."""
         if self._system_prompt_cache is None:
-            self._system_prompt_cache = build_system_prompt(
-                working_dir=self._working_dir,
-                memory_content=self._memory_content,
-                skill_index=self._skill_index,
-                tool_prompts=self._build_tool_prompts(),
-                soul_content=self._soul_content,
-                identity_content=self._identity_content,
-                user_profile_content=self._user_profile_content,
-            )
+            if self._fact_store is not None:
+                from harness.agent.context_budget import LayerBudget, build_budgeted_system_prompt
+                budget = LayerBudget(
+                    core_blocks=self._settings.memory.core_block_budget,
+                    working_facts=self._settings.memory.working_facts_budget,
+                )
+                self._system_prompt_cache = build_budgeted_system_prompt(
+                    working_dir=self._working_dir,
+                    core_blocks_content=self._core_blocks_content,
+                    top_facts_content=self._top_facts_content,
+                    skill_index=self._skill_index,
+                    tool_prompts=self._build_tool_prompts(),
+                    legacy_memory_content=self._memory_content,
+                    soul_content=self._soul_content,
+                    identity_content=self._identity_content,
+                    user_profile_content=self._user_profile_content,
+                    context_window=self._settings.agent.context_window,
+                    budget=budget,
+                )
+            else:
+                self._system_prompt_cache = build_system_prompt(
+                    working_dir=self._working_dir,
+                    memory_content=self._memory_content,
+                    skill_index=self._skill_index,
+                    tool_prompts=self._build_tool_prompts(),
+                    soul_content=self._soul_content,
+                    identity_content=self._identity_content,
+                    user_profile_content=self._user_profile_content,
+                )
         return self._system_prompt_cache
 
     def _build_tool_prompts(self) -> str:
@@ -260,7 +290,7 @@ class QueryLoop:
 
             # Reset nudge counters if agent voluntarily used memory/skill tools
             for block in tool_use_blocks:
-                if block.name == "save_memory":
+                if block.name in ("save_memory", "core_memory", "fact_manage"):
                     state.tracker.reset_memory_counter()
                 elif block.name == "skill_manage":
                     state.tracker.reset_skill_counter()
@@ -332,6 +362,9 @@ class QueryLoop:
                 for name in tool_names:
                     yield ("tool_end", name)
 
+            # Post-turn fact extraction
+            await self._post_turn_extraction(state)
+
         # Exhausted max turns
         yield AssistantResponse(
             content=[TextBlock(text="Reached maximum turn limit.")],
@@ -350,6 +383,29 @@ class QueryLoop:
         if self._should_nudge_skill(tracker):
             parts.append(self._build_skill_nudge_prompt())
         return "\n".join(parts)
+
+    async def _post_turn_extraction(self, state: QueryState) -> None:
+        """Extract facts from conversation if extraction interval is reached."""
+        if self._fact_extractor is None or self._fact_store is None:
+            return
+        interval = self._settings.memory.extraction_interval
+        if interval <= 0:
+            return
+        if state.tracker.turns_since_extraction < interval:
+            return
+        try:
+            facts = await self._fact_extractor.extract(state.messages, min_turns=3)
+            for fact in facts:
+                await self._fact_store.add(
+                    content=fact.content,
+                    category=fact.category,
+                    importance=fact.importance,
+                )
+            if facts:
+                state.tracker.reset_extraction_counter()
+                logger.debug("Extracted %d facts from conversation", len(facts))
+        except Exception:
+            logger.warning("Post-turn fact extraction failed", exc_info=True)
 
     def _build_emergency_flush_prompt(self) -> str:
         return (

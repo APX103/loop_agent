@@ -47,6 +47,12 @@ class MemoryConfig:
     episodic_db: str = MEMORY_DEFAULTS.episodic_db
     user_model_dir: str = MEMORY_DEFAULTS.user_model_dir
     memory_md_max_lines: int = MEMORY_DEFAULTS.memory_md_max_lines
+    working_facts_limit: int = MEMORY_DEFAULTS.working_facts_limit
+    working_facts_budget: int = MEMORY_DEFAULTS.working_facts_budget
+    core_block_budget: int = MEMORY_DEFAULTS.core_block_budget
+    extraction_interval: int = MEMORY_DEFAULTS.extraction_interval
+    extraction_model: str = MEMORY_DEFAULTS.extraction_model
+    consolidation_interval_hours: int = MEMORY_DEFAULTS.consolidation_interval_hours
 
 
 @dataclass

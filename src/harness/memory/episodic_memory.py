@@ -80,6 +80,91 @@ class EpisodicMemory:
         )
         self._conn.commit()
 
+    def _create_core_tables(self) -> None:
+        """Create tables for the layered memory system (core_blocks, facts, memory_meta)."""
+        cur = self._conn.cursor()
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS core_blocks (
+                block_name TEXT PRIMARY KEY,
+                content TEXT NOT NULL DEFAULT '',
+                max_tokens INTEGER NOT NULL DEFAULT 2000,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS facts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'general',
+                importance INTEGER NOT NULL DEFAULT 3 CHECK(importance BETWEEN 1 AND 5),
+                layer TEXT NOT NULL DEFAULT 'working',
+                source_session_id INTEGER,
+                access_count INTEGER NOT NULL DEFAULT 0,
+                last_accessed_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (source_session_id) REFERENCES sessions(id)
+            )
+            """
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_facts_importance ON facts(importance DESC)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_facts_layer ON facts(layer)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_facts_category ON facts(category)"
+        )
+        cur.execute(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts
+            USING fts5(content, category, content=facts, content_rowid=id)
+            """
+        )
+        cur.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS facts_ai
+            AFTER INSERT ON facts BEGIN
+                INSERT INTO facts_fts(rowid, content, category)
+                VALUES (new.id, new.content, new.category);
+            END
+            """
+        )
+        cur.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS facts_ad
+            AFTER DELETE ON facts BEGIN
+                INSERT INTO facts_fts(facts_fts, rowid, content, category)
+                VALUES ('delete', old.id, old.content, old.category);
+            END
+            """
+        )
+        cur.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS facts_au
+            AFTER UPDATE ON facts BEGIN
+                INSERT INTO facts_fts(facts_fts, rowid, content, category)
+                VALUES ('delete', old.id, old.content, old.category);
+                INSERT INTO facts_fts(rowid, content, category)
+                VALUES (new.id, new.content, new.category);
+            END
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS memory_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.commit()
+
     # ------------------------------------------------------------------
     # CRUD
     # ------------------------------------------------------------------

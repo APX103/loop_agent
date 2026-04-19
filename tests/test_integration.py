@@ -46,6 +46,8 @@ class TestHarnessAppInit:
             "search_memory",
             "skill_manage",
             "skill_view",
+            "core_memory",
+            "fact_manage",
         }
         assert tool_names == expected
 

@@ -27,6 +27,12 @@ class MemoryDefaults:
     episodic_db: str = "~/.harness/episodic.db"
     user_model_dir: str = "~/.harness/user_model"
     memory_md_max_lines: int = 200
+    working_facts_limit: int = 30
+    working_facts_budget: int = 3000
+    core_block_budget: int = 5000
+    extraction_interval: int = 5
+    extraction_model: str = ""
+    consolidation_interval_hours: int = 24
 
 
 @dataclass(frozen=True)

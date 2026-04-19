@@ -35,7 +35,21 @@ _ONBOARDING_GENERATE_SYSTEM = """\
 Based on our conversation, create three markdown files. Be concise — each file \
 under 30 lines. Real personality and rules, not vague platitudes.
 
-Output format: three fenced code blocks labeled SOUL.md, IDENTITY.md, and USER.md. \
+Output EXACTLY three fenced code blocks. Label each block with the filename on \
+the opening fence line like this:
+
+```SOUL.md
+(content here)
+```
+
+```IDENTITY.md
+(content here)
+```
+
+```USER.md
+(content here)
+```
+
 No other text before or after the code blocks."""
 
 
@@ -169,9 +183,16 @@ def _save_generated_files(text: str, memory_dir: str) -> None:
         stripped = line.strip()
         if stripped.startswith("```") and not in_block:
             in_block = True
-            # Extract filename: ```markdown or ```SOUL.md
-            block_name = stripped.lstrip("`").strip()
+            # Extract filename from opening fence: ```SOUL.md or ```markdown
+            label = stripped.lstrip("`").strip()
+            # If label is a generic language tag, ignore it; real name is on next line
+            block_name = ""
             block_lines = []
+            if label.lower() not in ("", "markdown", "md", "text"):
+                block_name = label
+        elif in_block and not block_name and stripped in savers:
+            # First line inside block is the filename (e.g. "SOUL.md")
+            block_name = stripped
         elif stripped == "```" and in_block:
             in_block = False
             content = "\n".join(block_lines).strip()
@@ -184,6 +205,6 @@ def _save_generated_files(text: str, memory_dir: str) -> None:
 
     # Fallback: if no code blocks found, skip saving
     if not any(
-        Path(memory_dir).expanduser().joinname(f).exists() for f in savers
+        Path(memory_dir).expanduser().joinpath(f).exists() for f in savers
     ):
         logger.warning("Onboarding: failed to parse generated files from response")

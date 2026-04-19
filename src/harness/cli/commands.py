@@ -29,6 +29,7 @@ Available commands:
   /user          Show current USER.md content
   /config        Show current configuration
   /skills        Show available skills
+  /consolidate   Consolidate and organize memory
   /research      Start autonomous research loop: /research <goal>
   /exit          Exit the REPL
   /quit          Exit the REPL
@@ -73,6 +74,8 @@ def handle_slash_command(user_input: str) -> CommandResult:
         return CommandResult(is_command=True, show_dynamic="config")
     elif cmd == "/skills":
         return CommandResult(is_command=True, show_dynamic="skills")
+    elif cmd == "/consolidate":
+        return CommandResult(is_command=True, show_dynamic="consolidate")
     elif cmd == "/research":
         if args:
             return CommandResult(is_command=True, research_goal=args)
