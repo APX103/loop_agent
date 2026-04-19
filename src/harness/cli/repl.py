@@ -100,6 +100,10 @@ class REPL:
             if result.exit_repl:
                 break
 
+            if result.show_dynamic:
+                self._handle_dynamic_command(result.show_dynamic)
+                continue
+
             if result.research_goal:
                 await self._run_research(result.research_goal)
                 continue
@@ -231,6 +235,66 @@ class REPL:
 
         if thinking_started:
             render_streaming_thinking_end()
+
+    def _handle_dynamic_command(self, command: str) -> None:
+        """Handle a slash command that needs access to live session state."""
+        if command == "status":
+            msg_count = len(self._messages)
+            turns = self._tracker.turn_count
+            tool_calls = self._tracker.total_tool_calls
+            total = self._total_usage.total
+            inp = self._total_usage.input_tokens
+            out = self._total_usage.output_tokens
+            render_info(
+                f"messages: {msg_count}  |  turns: {turns}  |  "
+                f"tool calls: {tool_calls}  |  tokens: {total:,} ({inp:,} in / {out:,} out)"
+            )
+        elif command == "tokens":
+            inp = self._total_usage.input_tokens
+            out = self._total_usage.output_tokens
+            total = self._total_usage.total
+            render_info(f"input: {inp:,}  |  output: {out:,}  |  total: {total:,}")
+        elif command == "soul":
+            content = self._load_identity_file("SOUL.md")
+            render_info(content if content else "SOUL.md not found.")
+        elif command == "identity":
+            content = self._load_identity_file("IDENTITY.md")
+            render_info(content if content else "IDENTITY.md not found.")
+        elif command == "user":
+            content = self._load_identity_file("USER.md")
+            render_info(content if content else "USER.md not found.")
+        elif command == "config":
+            from harness.config.settings import Settings
+            s = Settings()
+            render_info(
+                f"model: {s.agent.model_name}  |  "
+                f"context_window: {s.agent.context_window:,}  |  "
+                f"max_iterations: {s.research.max_iterations}  |  "
+                f"nudge_interval: {s.agent.nudge_interval}"
+            )
+        elif command == "skills":
+            if self._app is None:
+                render_info("No application configured.")
+                return
+            from pathlib import Path
+            skills_dir = Path(self._app._skills_dir).expanduser()
+            if not skills_dir.exists() or not any(skills_dir.iterdir()):
+                render_info("No skills loaded.")
+                return
+            lines = []
+            for p in sorted(skills_dir.glob("*.md")):
+                lines.append(f"- {p.stem}")
+            render_info("Available Skills:\n" + "\n".join(lines) if lines else "No skills found.")
+
+    def _load_identity_file(self, filename: str) -> str:
+        """Load an identity file from the app's memory directory."""
+        if self._app is None:
+            return ""
+        from pathlib import Path
+        path = Path(self._app._memory_dir).expanduser() / filename
+        if not path.exists():
+            return ""
+        return path.read_text(encoding="utf-8")
 
     def _render_usage(self) -> None:
         """Print a compact token-usage summary."""

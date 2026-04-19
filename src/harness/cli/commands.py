@@ -14,19 +14,24 @@ class CommandResult:
     clear_history: bool = False
     exit_repl: bool = False
     research_goal: str = ""
+    show_dynamic: str = ""  # if non-empty, REPL renders dynamic content from app
 
 
 HELP_TEXT = """\
 Available commands:
-  /help      Show this help message
-  /clear     Clear conversation history
-  /exit      Exit the REPL
-  /quit      Exit the REPL
-  /skills    Show loaded skills
-  /memory    Show memory status
-  /compact   Trigger conversation compaction
-  /config    Show current configuration
-  /research  Start an autonomous research loop: /research <goal>
+  /help          Show this help message
+  /status        Show session status (messages, turns, tokens, model)
+  /tokens        Show detailed token usage
+  /compact      Trigger conversation compaction
+  /clear         Clear conversation history
+  /soul          Show current SOUL.md content
+  /identity      Show current IDENTITY.md content
+  /user          Show current USER.md content
+  /config        Show current configuration
+  /skills        Show available skills
+  /research      Start autonomous research loop: /research <goal>
+  /exit          Exit the REPL
+  /quit          Exit the REPL
 """
 
 
@@ -52,14 +57,22 @@ def handle_slash_command(user_input: str) -> CommandResult:
         return CommandResult(is_command=True, exit_repl=True)
     elif cmd == "/clear":
         return CommandResult(is_command=True, clear_history=True, output="Conversation history cleared.")
-    elif cmd == "/skills":
-        return CommandResult(is_command=True, output="Skills command: use /skills to view loaded skill index.")
-    elif cmd == "/memory":
-        return CommandResult(is_command=True, output="Memory command: use /memory to view memory status.")
+    elif cmd == "/status":
+        return CommandResult(is_command=True, show_dynamic="status")
+    elif cmd == "/tokens":
+        return CommandResult(is_command=True, show_dynamic="tokens")
     elif cmd == "/compact":
         return CommandResult(is_command=True, output="Compact command: trigger conversation compaction.")
+    elif cmd == "/soul":
+        return CommandResult(is_command=True, show_dynamic="soul")
+    elif cmd == "/identity":
+        return CommandResult(is_command=True, show_dynamic="identity")
+    elif cmd == "/user":
+        return CommandResult(is_command=True, show_dynamic="user")
     elif cmd == "/config":
-        return CommandResult(is_command=True, output="Config command: show current configuration.")
+        return CommandResult(is_command=True, show_dynamic="config")
+    elif cmd == "/skills":
+        return CommandResult(is_command=True, show_dynamic="skills")
     elif cmd == "/research":
         if args:
             return CommandResult(is_command=True, research_goal=args)

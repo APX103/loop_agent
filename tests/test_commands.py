@@ -47,7 +47,7 @@ class TestSkillsCommand:
     def test_skills_command(self):
         result = handle_slash_command("/skills")
         assert result.is_command is True
-        assert "Skills" in result.output
+        assert result.show_dynamic == "skills"
 
 
 class TestUnrecognizedSlashCommand:
