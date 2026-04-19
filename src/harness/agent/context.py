@@ -8,6 +8,7 @@ def build_system_prompt(
     memory_content: str,
     skill_index: str,
     tool_prompts: str,
+    soul_content: str = "",
 ) -> str:
     """Construct the system prompt from its constituent sections.
 
@@ -15,6 +16,10 @@ def build_system_prompt(
     or memoize.
     """
     sections: list[str] = []
+
+    # --- Soul (who the agent is) ---
+    if soul_content:
+        sections.append(f"## Soul\n\n{soul_content}")
 
     # --- Role description ---
     sections.append(
