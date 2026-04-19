@@ -172,11 +172,15 @@ class HarnessApp:
         Loads prompt content, soul, and skill index from memory, then assembles
         the query loop with all components.
         """
+        from harness.agent.identity import load_identity
         from harness.agent.soul import load_soul
+        from harness.agent.user_profile import load_user_profile
 
         memory_content = await self._memory_loader.load_prompt_content()
         skill_index = await self._memory_loader.format_skill_index()
         soul_content = load_soul(self._memory_dir)
+        identity_content = load_identity(self._memory_dir)
+        user_profile_content = load_user_profile(self._memory_dir)
 
         return QueryLoop(
             settings=self._settings,
@@ -186,6 +190,8 @@ class HarnessApp:
             memory_content=memory_content,
             skill_index=skill_index,
             soul_content=soul_content,
+            identity_content=identity_content,
+            user_profile_content=user_profile_content,
             memory_dir=self._memory_dir,
             episodic_db=self._episodic_db,
             skills_dir=self._skills_dir,

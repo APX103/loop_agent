@@ -101,6 +101,16 @@ async def _async_main() -> None:
     # Async initialization (MCP connections, etc.)
     await app.initialize()
 
+    # First-run onboarding if identity files are missing
+    from harness.agent.onboarding import needs_onboarding, run_onboarding
+    missing = needs_onboarding(app._memory_dir)
+    if missing:
+        await run_onboarding(
+            caller=app.caller,
+            memory_dir=app._memory_dir,
+            settings=app._settings,
+        )
+
     # Create the REPL with a factory that produces a QueryLoop
     async def query_loop_factory():
         return await app.create_query_loop()

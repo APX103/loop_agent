@@ -42,6 +42,8 @@ class QueryLoop:
         memory_content: str = "",
         skill_index: str = "",
         soul_content: str = "",
+        identity_content: str = "",
+        user_profile_content: str = "",
         memory_dir: str = "",
         episodic_db: str = "",
         skills_dir: str = "",
@@ -53,6 +55,8 @@ class QueryLoop:
         self._memory_content = memory_content
         self._skill_index = skill_index
         self._soul_content = soul_content
+        self._identity_content = identity_content
+        self._user_profile_content = user_profile_content
         self._memory_dir = memory_dir
         self._episodic_db = episodic_db
         self._skills_dir = skills_dir
@@ -71,6 +75,8 @@ class QueryLoop:
                 skill_index=self._skill_index,
                 tool_prompts=self._build_tool_prompts(),
                 soul_content=self._soul_content,
+                identity_content=self._identity_content,
+                user_profile_content=self._user_profile_content,
             )
         return self._system_prompt_cache
 

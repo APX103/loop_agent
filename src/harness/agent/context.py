@@ -9,6 +9,8 @@ def build_system_prompt(
     skill_index: str,
     tool_prompts: str,
     soul_content: str = "",
+    identity_content: str = "",
+    user_profile_content: str = "",
 ) -> str:
     """Construct the system prompt from its constituent sections.
 
@@ -21,11 +23,20 @@ def build_system_prompt(
     if soul_content:
         sections.append(f"## Soul\n\n{soul_content}")
 
-    # --- Role description ---
-    sections.append(
+    # --- Identity (what role the agent plays) ---
+    if identity_content:
+        sections.append(f"## Identity\n\n{identity_content}")
+
+    # --- Role description (fallback when no IDENTITY.md) ---
+    role = (
         "You are Harness Agent, a self-evolving research and knowledge worker assistant. "
         "You help users with research, writing, coding, and analysis tasks."
     )
+    sections.append(role)
+
+    # --- User profile ---
+    if user_profile_content:
+        sections.append(f"## About the User\n\n{user_profile_content}")
     sections.append(
         "## Memory & Self-Evolution\n\n"
         "You have persistent memory across sessions. Use `save_memory` to remember:\n"

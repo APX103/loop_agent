@@ -213,9 +213,13 @@ class ResearchLoop:
         queue: asyncio.Queue,
     ) -> AssistantResponse | None:
         """Run a sub-agent for one phase, forwarding streaming events to queue."""
+        from harness.agent.identity import load_identity
         from harness.agent.soul import load_soul
+        from harness.agent.user_profile import load_user_profile
 
         soul_content = load_soul(self._working_dir)
+        identity_content = load_identity(self._working_dir)
+        user_profile_content = load_user_profile(self._working_dir)
         filtered_registry = self._orchestrator._build_filtered_registry(agent_type)
         loop = QueryLoop(
             settings=self._settings,
@@ -223,6 +227,8 @@ class ResearchLoop:
             registry=filtered_registry,
             working_dir=self._working_dir,
             soul_content=soul_content,
+            identity_content=identity_content,
+            user_profile_content=user_profile_content,
         )
 
         final_response: AssistantResponse | None = None
