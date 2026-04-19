@@ -105,7 +105,7 @@ async def _async_main() -> None:
     async def query_loop_factory():
         return await app.create_query_loop()
 
-    repl = REPL(query_loop_factory=query_loop_factory)
+    repl = REPL(query_loop_factory=query_loop_factory, app=app)
 
     try:
         await repl.run()

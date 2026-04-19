@@ -49,6 +49,19 @@ EVOLUTION_DEFAULTS = EvolutionDefaults()
 
 
 @dataclass(frozen=True)
+class ResearchDefaults:
+    """Default values for research loop configuration."""
+
+    max_iterations: int = 10
+    verify_timeout: int = 120
+    research_max_turns: int = 15
+    implement_max_turns: int = 20
+
+
+RESEARCH_DEFAULTS = ResearchDefaults()
+
+
+@dataclass(frozen=True)
 class McpServerConfig:
     """Configuration for a single MCP server."""
 

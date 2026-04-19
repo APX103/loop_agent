@@ -75,3 +75,29 @@ def render_tool_start(name: str) -> None:
 def render_tool_end(name: str) -> None:
     """Show completion indicator after a tool call."""
     console.print(f"  [dim]Completed {name}[/dim]")
+
+
+def render_phase(phase: str) -> None:
+    """Render a phase transition in the research loop."""
+    phase_display = {
+        "research": "[bold blue]RESEARCH[/bold blue]",
+        "implement": "[bold yellow]IMPLEMENT[/bold yellow]",
+        "verify": "[bold magenta]VERIFY[/bold magenta]",
+        "decide": "[bold red]DECIDE[/bold red]",
+    }.get(phase, f"[bold]{phase.upper()}[/bold]")
+    console.rule(f"  Research Loop: {phase_display}  ")
+
+
+def render_iteration(iteration: int) -> None:
+    """Render an iteration counter."""
+    console.print(f"  [dim]Iteration {iteration}[/dim]")
+
+
+def render_verify_result(passed: bool, summary_lines: list[str]) -> None:
+    """Render verification results."""
+    if passed:
+        console.print("  [bold green]Verification: PASSED[/bold green]")
+    else:
+        console.print("  [bold red]Verification: FAILED[/bold red]")
+    for line in summary_lines:
+        console.print(f"    [dim]{line}[/dim]")

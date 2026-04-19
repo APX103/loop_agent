@@ -11,6 +11,7 @@ from harness.config.defaults import (
     EVOLUTION_DEFAULTS,
     MEMORY_DEFAULTS,
     McpServerConfig,
+    RESEARCH_DEFAULTS,
 )
 
 try:
@@ -68,6 +69,16 @@ class McpConfig:
     servers: dict[str, McpServerConfig] = field(default_factory=dict)
 
 
+@dataclass
+class ResearchConfig:
+    """Mutable research loop configuration."""
+
+    max_iterations: int = RESEARCH_DEFAULTS.max_iterations
+    verify_timeout: int = RESEARCH_DEFAULTS.verify_timeout
+    research_max_turns: int = RESEARCH_DEFAULTS.research_max_turns
+    implement_max_turns: int = RESEARCH_DEFAULTS.implement_max_turns
+
+
 # --- Composite Settings ---
 
 
@@ -78,6 +89,7 @@ class Settings:
     agent: AgentConfig = field(default_factory=AgentConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
     evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
+    research: ResearchConfig = field(default_factory=ResearchConfig)
     mcp: McpConfig = field(default_factory=McpConfig)
 
 
@@ -86,6 +98,7 @@ class Settings:
 _AGENT_FIELDS = set(AgentConfig.__dataclass_fields__.keys())
 _MEMORY_FIELDS = set(MemoryConfig.__dataclass_fields__.keys())
 _EVOLUTION_FIELDS = set(EvolutionConfig.__dataclass_fields__.keys())
+_RESEARCH_FIELDS = set(ResearchConfig.__dataclass_fields__.keys())
 _MCP_SERVER_FIELDS = set(McpServerConfig.__dataclass_fields__.keys())
 
 
@@ -120,6 +133,11 @@ def load_settings(path: Path | None = None) -> Settings:
     evolution_kwargs = {k: v for k, v in evolution_data.items() if k in _EVOLUTION_FIELDS}
     evolution = EvolutionConfig(**evolution_kwargs)
 
+    # Build ResearchConfig from [research] section
+    research_data = data.get("research", {})
+    research_kwargs = {k: v for k, v in research_data.items() if k in _RESEARCH_FIELDS}
+    research = ResearchConfig(**research_kwargs)
+
     # Build McpConfig from [mcp.servers.<name>] sections
     mcp_servers: dict[str, McpServerConfig] = {}
     mcp_data = data.get("mcp", {})
@@ -133,4 +151,4 @@ def load_settings(path: Path | None = None) -> Settings:
                 mcp_servers[server_name] = McpServerConfig(**server_kwargs)
     mcp = McpConfig(servers=mcp_servers)
 
-    return Settings(agent=agent, memory=memory, evolution=evolution, mcp=mcp)
+    return Settings(agent=agent, memory=memory, evolution=evolution, research=research, mcp=mcp)

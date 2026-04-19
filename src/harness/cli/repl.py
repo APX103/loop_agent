@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Awaitable
-from typing import AsyncGenerator
+from typing import TYPE_CHECKING, AsyncGenerator
+
+if TYPE_CHECKING:
+    from harness.app import HarnessApp
 
 import prompt_toolkit
 from prompt_toolkit import PromptSession
@@ -22,6 +25,9 @@ from harness.cli.renderer import (
     render_streaming_thinking_end,
     render_tool_start,
     render_tool_end,
+    render_phase,
+    render_iteration,
+    render_verify_result,
 )
 from harness.model.schemas import AssistantResponse, Message, TokenUsage
 from harness.agent.state import TurnTracker
@@ -40,17 +46,10 @@ class REPL:
     def __init__(
         self,
         query_loop_factory: Callable[[], Awaitable[QueryLoop]] | None = None,
+        app: HarnessApp | None = None,
     ) -> None:
-        """Initialise the REPL.
-
-        Parameters
-        ----------
-        query_loop_factory:
-            An async callable that returns a fresh ``QueryLoop`` instance.
-            If ``None``, the REPL will still start but cannot process agent
-            queries (useful for testing the command layer alone).
-        """
         self._query_loop_factory = query_loop_factory
+        self._app = app
         self._session: PromptSession[str] = PromptSession(history=InMemoryHistory())
         self._total_usage = TokenUsage()
         self._messages: list[Message] = []
@@ -100,6 +99,10 @@ class REPL:
 
             if result.exit_repl:
                 break
+
+            if result.research_goal:
+                await self._run_research(result.research_goal)
+                continue
 
     # ------------------------------------------------------------------
     # Internal
@@ -155,6 +158,79 @@ class REPL:
         except Exception as exc:
             logger.exception("Agent loop failed")
             render_error(str(exc))
+
+    async def _run_research(self, goal_text: str) -> None:
+        """Run the research loop for a given goal."""
+        if self._app is None:
+            render_error("No application configured; cannot run research loop.")
+            return
+
+        from harness.research.clarify import clarify_goal
+        from harness.research.goalspec import GoalSpec
+        from harness.research.loop import ResearchLoop
+
+        render_info("Clarifying goal...")
+
+        try:
+            goalspec, response_text = await clarify_goal(goal_text, self._app.caller)
+        except Exception as exc:
+            logger.exception("Goal clarification failed")
+            render_error(f"Goal clarification failed: {exc}")
+            return
+
+        if goalspec is None:
+            render_info(response_text)
+            render_info("Please refine your goal and try /research again.")
+            return
+
+        render_info(goalspec.format_for_agent())
+        render_info("Goal confirmed. Starting research loop...")
+
+        research_loop = ResearchLoop(
+            goalspec=goalspec,
+            settings=self._app.settings,
+            caller=self._app.caller,
+            registry=self._app.registry,
+            working_dir=self._app.working_dir,
+        )
+
+        thinking_started = False
+        try:
+            async for event in research_loop.run():
+                if isinstance(event, tuple):
+                    event_type, data = event
+                    if event_type == "phase":
+                        if thinking_started:
+                            render_streaming_thinking_end()
+                            thinking_started = False
+                        render_phase(data)
+                    elif event_type == "iteration":
+                        render_iteration(data)
+                    elif event_type == "verify_result":
+                        render_verify_result(data.passed, data.summary_lines)
+                    elif event_type == "done":
+                        render_info(data)
+                    elif event_type == "thinking":
+                        if not thinking_started:
+                            render_streaming_thinking_start()
+                            thinking_started = True
+                        render_streaming_thinking(data)
+                    elif event_type == "text":
+                        if thinking_started:
+                            render_streaming_thinking_end()
+                            thinking_started = False
+                        render_streaming_text(data)
+                    elif event_type == "tool_start":
+                        render_tool_start(data)
+                    elif event_type == "tool_end":
+                        render_tool_end(data)
+                elif isinstance(event, AssistantResponse):
+                    pass
+        except KeyboardInterrupt:
+            print("\n[interrupted]")
+
+        if thinking_started:
+            render_streaming_thinking_end()
 
     def _render_usage(self) -> None:
         """Print a compact token-usage summary."""

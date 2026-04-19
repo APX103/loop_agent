@@ -13,6 +13,7 @@ class CommandResult:
     output: str = ""
     clear_history: bool = False
     exit_repl: bool = False
+    research_goal: str = ""
 
 
 HELP_TEXT = """\
@@ -25,6 +26,7 @@ Available commands:
   /memory    Show memory status
   /compact   Trigger conversation compaction
   /config    Show current configuration
+  /research  Start an autonomous research loop: /research <goal>
 """
 
 
@@ -58,6 +60,14 @@ def handle_slash_command(user_input: str) -> CommandResult:
         return CommandResult(is_command=True, output="Compact command: trigger conversation compaction.")
     elif cmd == "/config":
         return CommandResult(is_command=True, output="Config command: show current configuration.")
+    elif cmd == "/research":
+        if args:
+            return CommandResult(is_command=True, research_goal=args)
+        else:
+            return CommandResult(
+                is_command=True,
+                output="Usage: /research <goal>\n\nExample: /research Add unit tests for the memory module",
+            )
     else:
         # Unrecognized slash command -- treat as non-command so it can be
         # forwarded to the agent as normal input.

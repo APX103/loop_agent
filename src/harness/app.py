@@ -8,6 +8,9 @@ from pathlib import Path
 from harness.agent.loop import QueryLoop
 from harness.config.settings import Settings
 from harness.memory.loader import MemoryLoader
+from harness.research.goalspec import GoalSpec
+from harness.research.loop import ResearchLoop
+from harness.subagent.orchestrator import SubagentOrchestrator
 from harness.model.caller import ModelCaller
 from harness.tools.files import ReadFileTool, WriteFileTool, EditFileTool
 from harness.tools.mcp.adapter import MCPToolAdapter
@@ -85,6 +88,22 @@ class HarnessApp:
     @property
     def memory_loader(self) -> MemoryLoader:
         return self._memory_loader
+
+    @property
+    def settings(self) -> Settings:
+        return self._settings
+
+    @property
+    def orchestrator(self) -> SubagentOrchestrator:
+        """Lazily create the sub-agent orchestrator."""
+        if not hasattr(self, "_orchestrator"):
+            self._orchestrator = SubagentOrchestrator(
+                settings=self._settings,
+                caller=self._caller,
+                parent_registry=self._registry,
+                working_dir=self._working_dir,
+            )
+        return self._orchestrator
 
     # ------------------------------------------------------------------
     # Tool registration
@@ -166,6 +185,21 @@ class HarnessApp:
             memory_dir=self._memory_dir,
             episodic_db=self._episodic_db,
             skills_dir=self._skills_dir,
+        )
+
+    # ------------------------------------------------------------------
+    # Research loop creation
+    # ------------------------------------------------------------------
+
+    async def create_research_loop(self, goalspec: GoalSpec) -> ResearchLoop:
+        """Create a fully-wired ``ResearchLoop`` instance."""
+        return ResearchLoop(
+            goalspec=goalspec,
+            settings=self._settings,
+            caller=self._caller,
+            registry=self._registry,
+            working_dir=self._working_dir,
+            orchestrator=self.orchestrator,
         )
 
     # ------------------------------------------------------------------
